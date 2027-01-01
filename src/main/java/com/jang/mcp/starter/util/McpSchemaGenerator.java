@@ -1,94 +1,97 @@
 package com.jang.mcp.starter.util;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.jang.mcp.starter.annotation.McpParameter;
 
-import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
+import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
-/**
- * Utility that reads Record classes and @McpParameter annotations to convert them into MCP JSON Schema.
- * 
- * Record 클래스와 @McpParameter 어노테이션을 읽어 MCP JSON Schema로 변환하는 유틸리티.
- */
+/** Generates the input schema used for discovery and SDK validation. */
 public final class McpSchemaGenerator {
 
     private McpSchemaGenerator() {
     }
 
-    /**
-     * Converts a Record class into a Map representing JSON Schema.
-     * Returns a format that can be used to create McpSchema.JsonSchema from the MCP SDK.
-     *
-     * Record 클래스를 JSON Schema 형태의 Map으로 변환한다.
-     * MCP SDK의 McpSchema.JsonSchema 생성에 사용할 수 있는 형태를 반환한다.
-     *
-     * @param parameterType Record class with @McpParameter annotations
-     * @return Map representing JSON Schema (type, properties, required)
-     */
-    public static Map<String, Object> generate(Class<?> parameterType) {
-        if (parameterType == null) {
-            return createEmptySchema();
+    public static Map<String, Object> generate(Class<?> type) {
+        if (type == null || type == Void.class || type == void.class) {
+            return Map.of("type", "object", "properties", Map.of());
         }
+        return object(type, "#", new HashMap<>());
+    }
 
-        Map<String, Object> schema = new LinkedHashMap<>();
-        schema.put("type", "object");
-
-        Map<String, Object> properties = new LinkedHashMap<>();
-        List<String> required = new ArrayList<>();
-
-        for (Field field : parameterType.getDeclaredFields()) {
-            Map<String, Object> fieldSchema = new LinkedHashMap<>();
-            fieldSchema.put("type", resolveJsonType(field.getType()));
-
-            McpParameter annotation = field.getAnnotation(McpParameter.class);
-            if (annotation != null) {
-                fieldSchema.put("description", annotation.description());
-                if (annotation.required()) {
-                    required.add(field.getName());
-                }
+    private static Map<String, Object> object(Class<?> type, String path, Map<Class<?>, String> ancestors) {
+        if (ancestors.containsKey(type)) {
+            return Map.of("$ref", ancestors.get(type));
+        }
+        ancestors.put(type, path);
+        var properties = new LinkedHashMap<String, Object>();
+        var required = new ArrayList<String>();
+        for (var field : type.getDeclaredFields()) {
+            var ignored = field.getAnnotation(JsonIgnore.class);
+            if (Modifier.isStatic(field.getModifiers()) || field.isSynthetic() || (ignored != null && ignored.value())) {
+                continue;
             }
 
-            properties.put(field.getName(), fieldSchema);
+            var jsonName = field.getAnnotation(JsonProperty.class);
+            String name = jsonName != null && !jsonName.value().isEmpty() ? jsonName.value() : field.getName();
+            String pointer = name.replace("~", "~0").replace("/", "~1");
+            var schema = new LinkedHashMap<>(describe(field.getGenericType(), path + "/properties/" + pointer, ancestors));
+            var parameter = field.getAnnotation(McpParameter.class);
+            if (parameter != null) {
+                schema.put("description", parameter.description());
+                if (parameter.required()) required.add(name);
+            }
+            properties.put(name, schema);
         }
-
-        schema.put("properties", properties);
-        if (!required.isEmpty()) {
-            schema.put("required", required);
-        }
-
-        return schema;
-    }
-
-    /**
-     * Converts a Java type to a JSON Schema type string.
-     * 
-     * Java 타입을 JSON Schema 타입 문자열로 변환한다.
-     */
-    private static String resolveJsonType(Class<?> type) {
-        if (type == String.class) {
-            return "string";
-        } else if (type == int.class || type == Integer.class
-                || type == long.class || type == Long.class) {
-            return "integer";
-        } else if (type == float.class || type == Float.class
-                || type == double.class || type == Double.class) {
-            return "number";
-        } else if (type == boolean.class || type == Boolean.class) {
-            return "boolean";
-        } else if (type.isArray() || List.class.isAssignableFrom(type)) {
-            return "array";
-        } else {
-            return "string"; // fallback
-        }
-    }
-
-    private static Map<String, Object> createEmptySchema() {
-        Map<String, Object> schema = new LinkedHashMap<>();
+        ancestors.remove(type);
+        var schema = new LinkedHashMap<String, Object>();
         schema.put("type", "object");
-        schema.put("properties", new LinkedHashMap<>());
+        schema.put("properties", properties);
+        if (!required.isEmpty()) schema.put("required", required);
         return schema;
+    }
+
+    private static Map<String, Object> describe(Type type, String path, Map<Class<?>, String> ancestors) {
+        if (type instanceof ParameterizedType generic && generic.getRawType() instanceof Class<?> raw) {
+            var parameters = generic.getActualTypeArguments();
+            if (Collection.class.isAssignableFrom(raw) && parameters.length == 1) {
+                return Map.of("type", "array", "items", describe(parameters[0], path + "/items", ancestors));
+            }
+            if (Map.class.isAssignableFrom(raw) && parameters.length == 2) {
+                return Map.of("type", "object", "additionalProperties",
+                        describe(parameters[1], path + "/additionalProperties", ancestors));
+            }
+            type = raw;
+        }
+        if (!(type instanceof Class<?> cls) || cls == Object.class) return Map.of();
+        if (cls.isRecord()) return object(cls, path, ancestors);
+        if (cls.isArray()) {
+            return Map.of("type", "array", "items", describe(cls.getComponentType(), path + "/items", ancestors));
+        }
+        if (cls.isEnum()) {
+            var names = Arrays.stream(cls.getEnumConstants()).map(value -> ((Enum<?>) value).name()).toList();
+            return Map.of("type", "string", "enum", names);
+        }
+        if (cls == int.class || cls == Integer.class || cls == long.class || cls == Long.class
+                || cls == short.class || cls == Short.class || cls == byte.class || cls == Byte.class
+                || cls == BigInteger.class) {
+            return Map.of("type", "integer");
+        }
+        if (cls == float.class || cls == double.class || Number.class.isAssignableFrom(cls)) {
+            return Map.of("type", "number");
+        }
+        if (cls == boolean.class || cls == Boolean.class) return Map.of("type", "boolean");
+        if (Collection.class.isAssignableFrom(cls)) return Map.of("type", "array");
+        if (Map.class.isAssignableFrom(cls)) return Map.of("type", "object");
+        return Map.of("type", "string");
     }
 }

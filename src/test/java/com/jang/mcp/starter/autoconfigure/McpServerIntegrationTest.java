@@ -54,7 +54,6 @@ class McpServerIntegrationTest {
             return new McpToolProvider<>() {
                 public String getName() { return "echo"; }
                 public String getDescription() { return "Echo a value"; }
-                public Class<Input> getParameterType() { return Input.class; }
                 public String execute(Input input) { return "echo-" + input.text(); }
             };
         }

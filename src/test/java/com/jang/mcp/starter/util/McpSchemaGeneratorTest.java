@@ -1,11 +1,15 @@
 package com.jang.mcp.starter.util;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.jang.mcp.starter.annotation.McpParameter;
+import io.modelcontextprotocol.json.McpJsonDefaults;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -129,5 +133,41 @@ class McpSchemaGeneratorTest {
 
         Map<String, Object> tagsField = (Map<String, Object>) properties.get("tags");
         assertEquals("array", tagsField.get("type"));
+    }
+
+    enum Status { OPEN, DONE }
+
+    record Item(@McpParameter(description = "State") Status status, int[] scores) {}
+
+    record Batch(@JsonProperty("all_items") List<Item> items, @JsonIgnore String ignored) {
+        static final String CONSTANT = "not an input";
+    }
+
+    record Node(String name, List<Node> children) {}
+
+    @Test
+    void voidClassHasNoFields() {
+        assertEquals(McpSchemaGenerator.generate(null), McpSchemaGenerator.generate(Void.class));
+    }
+
+    @Test
+    void nestedSchemasDescribeOnlyBindableParameters() {
+        var schema = McpSchemaGenerator.generate(Batch.class);
+        assertEquals(Set.of("all_items"), ((Map<?, ?>) schema.get("properties")).keySet());
+        var validator = McpJsonDefaults.getSchemaValidator();
+        assertTrue(validator.validate(schema, Map.of("all_items", List.of(
+                Map.of("status", "OPEN", "scores", List.of(1, 2))))).valid());
+        for (var invalid : List.of(Map.of("status", "OTHER"), Map.of("scores", List.of()),
+                Map.of("status", "OPEN", "scores", List.of("wrong")))) {
+            assertFalse(validator.validate(schema, Map.of("all_items", List.of(invalid))).valid());
+        }
+    }
+
+    @Test
+    void recursiveRecordsReuseTheirSchema() {
+        var schema = McpSchemaGenerator.generate(Node.class);
+        var validator = McpJsonDefaults.getSchemaValidator();
+        assertTrue(validator.validate(schema, Map.of("children", List.of(Map.of("name", "child")))).valid());
+        assertFalse(validator.validate(schema, Map.of("children", List.of(Map.of("name", 1)))).valid());
     }
 }

@@ -1,5 +1,7 @@
 package com.jang.mcp.starter.tool;
 
+import org.springframework.core.ResolvableType;
+
 import java.time.Duration;
 
 /**
@@ -32,18 +34,13 @@ public interface McpToolProvider<T> {
     String getDescription();
 
     /**
-     * Returns the Record class that defines the tool's parameters.
-     * Override this method to specify the parameter type for your tool.
-     * Returns null by default for parameterless tools.
-     * Apply @McpParameter to the Record's fields to add descriptions.
-     * 
-     * 도구의 파라미터를 정의하는 Record 클래스를 반환한다.
-     * 파라미터가 있는 도구는 이 메서드를 오버라이드하여 타입을 지정한다.
-     * 파라미터가 없는 도구는 기본값(null)을 사용한다.
-     * Record의 필드에 @McpParameter를 적용하여 설명을 추가한다.
+     * Resolves the input class from the generic declaration. Override this when
+     * a proxy or a generic base class hides the concrete type at runtime.
      */
+    @SuppressWarnings("unchecked")
     default Class<T> getParameterType() {
-        return null;
+        Class<?> type = ResolvableType.forClass(getClass()).as(McpToolProvider.class).getGeneric(0).resolve();
+        return type == Void.class ? null : (Class<T>) type;
     }
 
     /**
