@@ -105,6 +105,40 @@ class McpServerIntegrationTest {
     }
 
     @Test
+    void blankOptionalSettingsLeaveTheBuiltinsDisabled() {
+        try (var context = start("--mcp.server.api-docs-url=", "--mcp.server.log-file-path=  ")) {
+            assertFalse(context.containsBean("apiSpecMcpTool"));
+            assertFalse(context.containsBean("backendLogMcpTool"));
+        }
+    }
+
+    @Test
+    void yamlBindsTheApiSpecToolAndTimeout(@TempDir Path directory) throws Exception {
+        Path config = directory.resolve("application.yml");
+        Files.writeString(config, """
+                mcp:
+                  server:
+                    http-mode: streamable
+                    api-docs-url: http://127.0.0.1/docs
+                    tool-timeout: 2s
+                """);
+        try (var context = start("--spring.config.location=" + config.toUri())) {
+            assertEquals(Duration.ofSeconds(2), context.getBean(McpProperties.class).getToolTimeout());
+            assertTrue(context.containsBean("apiSpecMcpTool"));
+            assertTrue(send(post(address(context).resolve("/mcp"), LIST)).body().contains("get_api_spec"));
+        }
+    }
+
+    @Test
+    void lazyInitializationStillConnectsTheHandlersBeforeTheFirstRequest() throws Exception {
+        try (var context = start("--spring.main.lazy-initialization=true", "--mcp.server.http-mode=streamable")) {
+            var result = send(post(address(context).resolve("/mcp"), CALL));
+            assertTrue(result.body().contains("echo-안녕"), result.body());
+            verifySse(context, "/mcp/sse", "/mcp/message");
+        }
+    }
+
+    @Test
     void defaultSse() throws Exception {
         try (var context = start()) {
             assertFalse(context.containsBean("backendLogMcpTool"));

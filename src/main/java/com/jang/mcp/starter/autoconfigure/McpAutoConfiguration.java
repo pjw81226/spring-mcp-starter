@@ -26,9 +26,15 @@ import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Condition;
+import org.springframework.context.annotation.ConditionContext;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.core.type.AnnotatedTypeMetadata;
+import org.springframework.util.StringUtils;
 
 import java.util.List;
 
@@ -45,14 +51,33 @@ import static com.jang.mcp.starter.controller.McpSseTransportFactory.endpoint;
 @Import(ModernHttpConfiguration.class)
 public class McpAutoConfiguration {
 
+    private static boolean configured(ConditionContext context, String key) {
+        String value = context.getEnvironment().getProperty("mcp.server." + key);
+        return StringUtils.hasText(value) && !"false".equalsIgnoreCase(value);
+    }
+
+    static class LogFileConfigured implements Condition {
+        @Override
+        public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
+            return configured(context, "log-file-path");
+        }
+    }
+
+    static class ApiDocsConfigured implements Condition {
+        @Override
+        public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
+            return configured(context, "api-docs-url");
+        }
+    }
+
     @Bean
-    @ConditionalOnProperty(prefix = "mcp.server", name = "log-file-path")
+    @Conditional(LogFileConfigured.class)
     public BackendLogMcpTool backendLogMcpTool(McpProperties properties) {
         return new BackendLogMcpTool(properties.getLogFilePath());
     }
 
     @Bean
-    @ConditionalOnProperty(prefix = "mcp.server", name = "api-docs-url")
+    @Conditional(ApiDocsConfigured.class)
     public ApiSpecMcpTool apiSpecMcpTool(McpProperties properties) {
         return new ApiSpecMcpTool(properties.getApiDocsUrl());
     }
@@ -120,6 +145,8 @@ public class McpAutoConfiguration {
             };
         }
 
+        // Building the SDK server installs the transport's request handler.
+        @Lazy(false)
         @Bean(destroyMethod = "")
         McpSyncServer mcpSyncServer(HttpServletSseServerTransportProvider transportProvider,
                                     McpToolCatalog catalog, McpProperties properties) {
@@ -149,6 +176,7 @@ public class McpAutoConfiguration {
             return new ServletRegistrationBean<>(transport, properties.getBaseUrl());
         }
 
+        @Lazy(false)
         @Bean(destroyMethod = "closeGracefully")
         McpStatelessSyncServer mcpHttpServer(HttpServletStatelessServerTransport transport,
                                              McpToolCatalog catalog, McpProperties properties) {
