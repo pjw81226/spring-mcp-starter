@@ -19,6 +19,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnSingleCandidate;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
@@ -30,7 +31,10 @@ import java.util.List;
 
 import static com.jang.mcp.starter.controller.McpSseTransportFactory.endpoint;
 
-@AutoConfiguration
+@AutoConfiguration(afterName = {
+        "org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration",
+        "org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration"
+})
 @ConditionalOnClass({ServletContext.class, McpServer.class})
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @ConditionalOnProperty(prefix = "mcp.server", name = "enabled", havingValue = "true", matchIfMissing = true)
@@ -52,18 +56,28 @@ public class McpAutoConfiguration {
 
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(ObjectMapper.class)
+    @ConditionalOnSingleCandidate(ObjectMapper.class)
     static class Jackson2Configuration {
         @Bean
-        ArgumentConverter.Mapper mcpArgumentMapper(ObjectProvider<ObjectMapper> mappers) {
-            var mapper = mappers.getIfUnique();
-            return mapper == null ? McpJsonDefaults.getMapper()::convertValue : mapper::convertValue;
+        ArgumentConverter.Mapper mcpJackson2Mapper(ObjectMapper mapper) {
+            return mapper::convertValue;
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(tools.jackson.databind.ObjectMapper.class)
+    @ConditionalOnSingleCandidate(tools.jackson.databind.ObjectMapper.class)
+    static class Jackson3Configuration {
+        @Bean
+        ArgumentConverter.Mapper mcpJackson3Mapper(tools.jackson.databind.ObjectMapper mapper) {
+            return mapper::convertValue;
         }
     }
 
     @Bean
     McpToolCatalog mcpToolCatalog(List<McpToolProvider<?>> providers, ObjectProvider<ArgumentConverter.Mapper> mappers,
                                   McpProperties properties) {
-        var mapper = mappers.getIfAvailable(() -> McpJsonDefaults.getMapper()::convertValue);
+        var mapper = mappers.getIfUnique(() -> McpJsonDefaults.getMapper()::convertValue);
         return McpToolCatalog.create(providers, properties.getToolTimeout(), mapper);
     }
 

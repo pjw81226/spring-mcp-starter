@@ -2,6 +2,7 @@ package com.jang.mcp.starter.autoconfigure;
 
 import com.jang.mcp.starter.annotation.McpParameter;
 import com.jang.mcp.starter.tool.McpToolProvider;
+import com.jang.mcp.starter.util.ArgumentConverter;
 import io.modelcontextprotocol.server.McpSyncServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -100,6 +101,7 @@ class McpServerIntegrationTest {
         try (var context = start()) {
             assertFalse(context.containsBean("backendLogMcpTool"));
             assertFalse(context.containsBean("apiSpecMcpTool"));
+            assertEquals(1, context.getBeansOfType(ArgumentConverter.Mapper.class).size());
             var base = address(context);
             var mvc = client.send(HttpRequest.newBuilder(base.resolve("/mcp/status")).GET().build(),
                     HttpResponse.BodyHandlers.ofString());

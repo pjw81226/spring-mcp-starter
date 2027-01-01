@@ -1,7 +1,7 @@
 package com.jang.mcp.starter.util;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jang.mcp.starter.annotation.McpParameter;
+import io.modelcontextprotocol.json.McpJsonDefaults;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -12,11 +12,11 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Tests for ArgumentConverter.convert() — the production argument conversion logic.
+ * Tests for ArgumentConverter.map() — the production argument conversion logic.
  */
 class ArgumentConverterTest {
 
-    private ObjectMapper objectMapper;
+    private ArgumentConverter.Mapper mapper;
 
     public record TestParams(
             @McpParameter(description = "name") String name,
@@ -25,7 +25,7 @@ class ArgumentConverterTest {
 
     @BeforeEach
     void setUp() {
-        objectMapper = new ObjectMapper();
+        mapper = McpJsonDefaults.getMapper()::convertValue;
     }
 
     // -- Parameterless tool behavior --
@@ -33,14 +33,14 @@ class ArgumentConverterTest {
     @Test
     @DisplayName("null paramType returns null")
     void nullParamTypeReturnsNull() {
-        Object result = ArgumentConverter.convert(Map.of("key", "value"), null, objectMapper);
+        Object result = ArgumentConverter.map(Map.of("key", "value"), null, mapper);
         assertNull(result);
     }
 
     @Test
     @DisplayName("Void paramType returns null")
     void voidParamTypeReturnsNull() {
-        Object result = ArgumentConverter.convert(Map.of("key", "value"), Void.class, objectMapper);
+        Object result = ArgumentConverter.map(Map.of("key", "value"), Void.class, mapper);
         assertNull(result);
     }
 
@@ -53,7 +53,7 @@ class ArgumentConverterTest {
         args.put("name", "Alice");
         args.put("count", 42);
 
-        Object result = ArgumentConverter.convert(args, TestParams.class, objectMapper);
+        Object result = ArgumentConverter.map(args, TestParams.class, mapper);
 
         assertInstanceOf(TestParams.class, result);
         TestParams params = (TestParams) result;
@@ -67,7 +67,7 @@ class ArgumentConverterTest {
         Map<String, Object> args = new HashMap<>();
         args.put("name", "Bob");
 
-        Object result = ArgumentConverter.convert(args, TestParams.class, objectMapper);
+        Object result = ArgumentConverter.map(args, TestParams.class, mapper);
 
         assertInstanceOf(TestParams.class, result);
         TestParams params = (TestParams) result;
@@ -80,7 +80,7 @@ class ArgumentConverterTest {
     void emptyArguments() {
         Map<String, Object> args = new HashMap<>();
 
-        Object result = ArgumentConverter.convert(args, TestParams.class, objectMapper);
+        Object result = ArgumentConverter.map(args, TestParams.class, mapper);
 
         assertInstanceOf(TestParams.class, result);
         TestParams params = (TestParams) result;
@@ -94,7 +94,7 @@ class ArgumentConverterTest {
     @DisplayName("null arguments with non-Void paramType throws IllegalArgumentException")
     void nullArgumentsThrows() {
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
-                ArgumentConverter.convert(null, TestParams.class, objectMapper));
+                ArgumentConverter.map(null, TestParams.class, mapper));
 
         assertTrue(ex.getMessage().contains("Missing arguments"));
         assertTrue(ex.getMessage().contains("TestParams"));
@@ -108,6 +108,6 @@ class ArgumentConverterTest {
         args.put("count", "not-a-number");
 
         assertThrows(IllegalArgumentException.class, () ->
-                ArgumentConverter.convert(args, TestParams.class, objectMapper));
+                ArgumentConverter.map(args, TestParams.class, mapper));
     }
 }
