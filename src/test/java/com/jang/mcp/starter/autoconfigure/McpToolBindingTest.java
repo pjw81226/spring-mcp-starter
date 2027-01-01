@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -65,5 +66,13 @@ class McpToolBindingTest {
     void rejectsInvalidTimeoutBeforeCallingTheTool() {
         assertThrows(IllegalArgumentException.class,
                 () -> McpToolBinding.bind(new SlowTool(), Duration.ZERO, McpJsonDefaults.getMapper()::convertValue));
+    }
+
+    @Test
+    void rejectsDuplicateToolNames() {
+        var error = assertThrows(IllegalArgumentException.class, () ->
+                McpToolCatalog.create(List.of(new SlowTool(), new SlowTool()),
+                        Duration.ofSeconds(1), McpJsonDefaults.getMapper()::convertValue));
+        assertTrue(error.getMessage().contains("slow"));
     }
 }

@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.SpringBootConfiguration;
+import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
@@ -65,8 +66,15 @@ class McpServerIntegrationTest {
 
     public record Input(@McpParameter(description = "Message") String text) {}
 
+    @EnableAutoConfiguration
+    static class EmptyApp {}
+
     private ConfigurableApplicationContext start(String... args) {
-        var app = new SpringApplication(App.class);
+        return start(App.class, args);
+    }
+
+    private ConfigurableApplicationContext start(Class<?> type, String... args) {
+        var app = new SpringApplication(type);
         app.setDefaultProperties(java.util.Map.of(
                 "server.address", "127.0.0.1", "server.port", "0",
                 "spring.main.banner-mode", "off",
@@ -118,6 +126,25 @@ class McpServerIntegrationTest {
         try (var context = start("--server.servlet.context-path=/app", "--mcp.server.base-url=/rpc",
                 "--mcp.server.sse-endpoint=/connect", "--mcp.server.message-endpoint=/rpc/send")) {
             verifySse(context, "/app/rpc/connect", "/app/rpc/send");
+        }
+    }
+
+    @Test
+    void noToolsStartsWithAnEmptyCatalog() {
+        try (var context = start(EmptyApp.class)) {
+            assertTrue(context.getBean(McpSyncServer.class).listTools().isEmpty());
+            assertFalse(context.containsBean("mcpHttpServletRegistration"));
+            assertFalse(context.containsBean("mcpModernServletRegistration"));
+        }
+    }
+
+    @Test
+    void nonWebHostsSkipMcp() {
+        var app = new SpringApplication(App.class);
+        app.setWebApplicationType(WebApplicationType.NONE);
+        try (var context = app.run("--spring.main.banner-mode=off", "--logging.level.root=WARN")) {
+            assertFalse(context.containsBean("mcpToolCatalog"));
+            assertFalse(context.containsBean("mcpServletRegistration"));
         }
     }
 
