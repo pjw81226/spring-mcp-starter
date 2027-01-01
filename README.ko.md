@@ -4,7 +4,7 @@
 
 기존 **Spring MVC 앱**에 MCP 서버를 붙이는 스타터입니다. Spring 빈으로 등록한 도구를 MCP 클라이언트에서 호출할 수 있습니다. [공식 MCP Java SDK](https://github.com/modelcontextprotocol/java-sdk)를 사용하며 Spring AI나 모델 API 키는 필요 없습니다. Java 17 이상, Spring Boot 3.3 이상과 4.x의 서블릿 앱에서 쓸 수 있습니다.
 
-이 문서는 **아직 배포하지 않은 0.1.0-SNAPSHOT** 기준입니다. [JitPack의 v0.0.2](https://jitpack.io/#pjw81226/spring-mcp-starter/v0.0.2)는 기존 SSE 방식만 지원합니다.
+[v0.1.0 릴리스](https://github.com/pjw81226/spring-mcp-starter/releases/tag/v0.1.0) | [JitPack](https://jitpack.io/#pjw81226/spring-mcp-starter/v0.1.0)
 
 ## 로컬 예제
 
@@ -28,38 +28,59 @@ curl -fsS http://127.0.0.1:8080/mcp \
 
 ## 기존 Spring MVC 앱에 설치
 
-먼저 이 저장소에서 `./gradlew publishToMavenLocal`을 실행합니다. 앱에서 쓰는 Spring Boot BOM과 웹 스타터는 그대로 둡니다. Gradle 프로젝트에서는 앱의 저장소 목록에 `mavenLocal()`을 추가하고 아래 의존성을 넣습니다.
+앱에서 쓰는 Spring Boot BOM과 웹 스타터는 그대로 둡니다. Gradle을 쓴다면 저장소 목록에 JitPack을 추가하고 아래 의존성을 넣습니다.
 
 ```groovy
+repositories {
+    mavenCentral()
+    maven {
+        url = uri('https://jitpack.io')
+        content { includeGroup 'com.github.pjw81226' }
+    }
+}
+
 dependencies {
-    implementation 'com.jang.mcp:spring-automcp-library:0.1.0-SNAPSHOT'
+    implementation 'com.github.pjw81226:spring-mcp-starter:v0.1.0'
 }
 ```
 
-Maven 프로젝트에서는 같은 로컬 배포본을 다음과 같이 추가합니다.
+Maven에서는 `pom.xml`의 `repositories`와 `dependencies`에 아래 항목을 추가합니다.
 
 ```xml
-<dependency>
-    <groupId>com.jang.mcp</groupId>
-    <artifactId>spring-automcp-library</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
-</dependency>
+<repositories>
+    <repository>
+        <id>jitpack.io</id>
+        <url>https://jitpack.io</url>
+    </repository>
+</repositories>
+
+<dependencies>
+    <dependency>
+        <groupId>com.github.pjw81226</groupId>
+        <artifactId>spring-mcp-starter</artifactId>
+        <version>v0.1.0</version>
+    </dependency>
+</dependencies>
 ```
 
 기본 구성은 SDK의 Jackson 2 어댑터를 사용합니다. Boot 3과 4 모두 `jackson-annotations` 버전을 직접 지정할 필요가 없습니다. **Boot 4에서 Jackson 3만 쓰려면** 위의 Gradle 의존성 블록을 아래 내용으로 대체합니다. Maven에서는 같은 모듈을 제외하고 Jackson 3 어댑터를 `runtime` 범위로 추가합니다. SDK의 JSON 어댑터는 하나만 사용합니다.
 
 ```groovy
 dependencies {
-    implementation('com.jang.mcp:spring-automcp-library:0.1.0-SNAPSHOT') {
+    implementation('com.github.pjw81226:spring-mcp-starter:v0.1.0') {
         exclude group: 'io.modelcontextprotocol.sdk', module: 'mcp-json-jackson2'
     }
     runtimeOnly 'io.modelcontextprotocol.sdk:mcp-json-jackson3:2.2.1'
 }
 ```
 
+### 로컬 저장소 설치
+
+JitPack을 쓸 수 없으면 [릴리스](https://github.com/pjw81226/spring-mcp-starter/releases/tag/v0.1.0)에서 `spring-mcp-starter-0.1.0-maven.zip`을 받아 앱 루트에 풉니다. Gradle의 `repositories`에 `maven { url = uri('maven') }`을 추가하고 `implementation 'com.jang.mcp:spring-automcp-library:0.1.0'`을 사용합니다. ZIP에는 스타터가 들어 있으며 SDK 의존성은 Maven Central에서 받습니다.
+
 ## 도구 정의
 
-`McpToolProvider<T>`를 구현한 클래스를 Spring 빈으로 등록합니다. 스타터가 제네릭 타입에서 입력 레코드를 찾아 JSON 스키마를 생성하고, SDK가 호출 전에 입력값을 검사합니다.
+`McpToolProvider<T>`를 구현한 클래스를 Spring 빈으로 등록합니다. 스타터가 제네릭 타입에서 입력 레코드를 찾아 JSON 스키마를 생성하고, SDK가 호출 전에 입력값을 검사합니다. 앱에 Jackson 매퍼가 하나 있으면 스키마의 필드 이름에도 매퍼의 설정을 적용합니다.
 
 ```java
 import com.jang.mcp.starter.annotation.McpParameter;
@@ -133,7 +154,7 @@ mcp:
 | 비교 환경 | 이 스타터 | Spring AI MCP WebMVC 스타터 |
 |---|---|---|
 | Boot 3.5.16 | 9개, 3.86MB | 1.1.8 기준 34개, 10.43MB |
-| Boot 4.2.1 | Jackson 3 전용 9개, 4.21MB / 기본 구성 10개, 6.21MB | 2.1.1 기준 32개, 11.94MB |
+| Boot 4.2.1 | Jackson 3 전용 9개, 4.21MB / 기본 구성 10개, 6.22MB | 2.1.1 기준 32개, 11.94MB |
 
 [비교 코드](example/compare.gradle)는 그룹과 아티팩트 이름을 기준으로 기존 MVC 앱에 있는 모듈을 제외합니다. Spring AI는 비교할 때만 내려받습니다. 이 스타터는 서블릿 앱에서 문자열을 반환하는 도구를 제공하는 데 초점을 맞췄습니다.
 

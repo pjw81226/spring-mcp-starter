@@ -4,7 +4,7 @@
 
 Expose Spring beans as MCP tools in an existing **Spring MVC** application. The starter uses the [official MCP Java SDK](https://github.com/modelcontextprotocol/java-sdk) without Spring AI, model clients or a model API key. It requires Java 17+ and a servlet application running Spring Boot 3.3 or later, including Boot 4.
 
-This guide covers the **unreleased 0.1.0-SNAPSHOT** in this checkout. The [JitPack release v0.0.2](https://jitpack.io/#pjw81226/spring-mcp-starter/v0.0.2) only supports legacy SSE.
+[v0.1.0 release](https://github.com/pjw81226/spring-mcp-starter/releases/tag/v0.1.0) | [JitPack](https://jitpack.io/#pjw81226/spring-mcp-starter/v0.1.0)
 
 ## Local example
 
@@ -28,38 +28,59 @@ The response contains `hello` in `result.content[0].text`. Point a Streamable HT
 
 ## Installation in a Spring MVC app
 
-Run `./gradlew publishToMavenLocal` in this checkout. Keep the application's existing Spring Boot BOM and web starter. For Gradle, add `mavenLocal()` to the application's repositories and add the following dependency.
+Keep the application's existing Spring Boot BOM and web starter. For Gradle, add JitPack to the repository list and declare the starter.
 
 ```groovy
+repositories {
+    mavenCentral()
+    maven {
+        url = uri('https://jitpack.io')
+        content { includeGroup 'com.github.pjw81226' }
+    }
+}
+
 dependencies {
-    implementation 'com.jang.mcp:spring-automcp-library:0.1.0-SNAPSHOT'
+    implementation 'com.github.pjw81226:spring-mcp-starter:v0.1.0'
 }
 ```
 
-For Maven, use the same local publication.
+For Maven, add the repository and dependency to the corresponding sections of `pom.xml`.
 
 ```xml
-<dependency>
-    <groupId>com.jang.mcp</groupId>
-    <artifactId>spring-automcp-library</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
-</dependency>
+<repositories>
+    <repository>
+        <id>jitpack.io</id>
+        <url>https://jitpack.io</url>
+    </repository>
+</repositories>
+
+<dependencies>
+    <dependency>
+        <groupId>com.github.pjw81226</groupId>
+        <artifactId>spring-mcp-starter</artifactId>
+        <version>v0.1.0</version>
+    </dependency>
+</dependencies>
 ```
 
 The default SDK adapter uses Jackson 2 and works on both Boot generations without overriding `jackson-annotations`. **For a smaller Boot 4 classpath**, use the following Gradle block in place of the one above. It reuses Boot 4's Jackson 3. For Maven, apply the same exclusion and declare the replacement with runtime scope. Keep exactly one SDK JSON adapter.
 
 ```groovy
 dependencies {
-    implementation('com.jang.mcp:spring-automcp-library:0.1.0-SNAPSHOT') {
+    implementation('com.github.pjw81226:spring-mcp-starter:v0.1.0') {
         exclude group: 'io.modelcontextprotocol.sdk', module: 'mcp-json-jackson2'
     }
     runtimeOnly 'io.modelcontextprotocol.sdk:mcp-json-jackson3:2.2.1'
 }
 ```
 
+### Local repository
+
+If JitPack is unavailable, extract `spring-mcp-starter-0.1.0-maven.zip` from the [release](https://github.com/pjw81226/spring-mcp-starter/releases/tag/v0.1.0) into the app root. Add `maven { url = uri('maven') }` to Gradle's `repositories` and use `implementation 'com.jang.mcp:spring-automcp-library:0.1.0'`. The ZIP contains the starter. Gradle downloads the SDK dependencies from Maven Central.
+
 ## Tool definition
 
-Register a Spring bean implementing `McpToolProvider<T>`. The starter infers the input record and generates a JSON Schema. The SDK validates requests before invoking the tool.
+Register a Spring bean implementing `McpToolProvider<T>`. The starter infers the input record and generates a JSON Schema. The SDK validates requests before invoking the tool. When the app provides a single Jackson mapper, the schema follows its property names.
 
 ```java
 import com.jang.mcp.starter.annotation.McpParameter;
@@ -133,7 +154,7 @@ Additional runtime JARs over a bare MVC app with the same enforced Boot BOM. The
 | MVC host | This starter | Spring AI MCP WebMVC starter |
 |---|---|---|
 | Boot 3.5.16 | 9 JARs, 3.86 MB | 1.1.8 — 34 JARs, 10.43 MB |
-| Boot 4.2.1 | 9 JARs, 4.21 MB with Jackson 3. Default installation uses 10 JARs, 6.21 MB. | 2.1.1 — 32 JARs, 11.94 MB |
+| Boot 4.2.1 | 9 JARs, 4.21 MB with Jackson 3. Default installation uses 10 JARs, 6.22 MB. | 2.1.1 — 32 JARs, 11.94 MB |
 
 The [comparison task](example/compare.gradle) subtracts modules already present in the MVC app by group and artifact. Only the comparison resolves the Spring AI reference dependencies. Spring AI provides a broader feature set. This starter focuses on servlet-based tools with text results.
 
