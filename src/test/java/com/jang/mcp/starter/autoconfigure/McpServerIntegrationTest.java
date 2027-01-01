@@ -5,6 +5,7 @@ import com.jang.mcp.starter.tool.McpToolProvider;
 import io.modelcontextprotocol.server.McpSyncServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -21,6 +22,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -95,6 +98,8 @@ class McpServerIntegrationTest {
     @Test
     void defaultSse() throws Exception {
         try (var context = start()) {
+            assertFalse(context.containsBean("backendLogMcpTool"));
+            assertFalse(context.containsBean("apiSpecMcpTool"));
             var base = address(context);
             var mvc = client.send(HttpRequest.newBuilder(base.resolve("/mcp/status")).GET().build(),
                     HttpResponse.BodyHandlers.ofString());
@@ -155,6 +160,23 @@ class McpServerIntegrationTest {
             assertEquals(200, invalid.statusCode(), invalid.body());
             assertTrue(invalid.body().contains("\"isError\":true"), invalid.body());
             assertFalse(invalid.body().contains("echo-null"));
+        }
+    }
+
+    @Test
+    void optionalLogToolAcceptsOmittedArgumentsAndReportsIoErrors(@TempDir Path directory) throws Exception {
+        var log = directory.resolve("test.log");
+        try (var context = start("--mcp.server.http-mode=streamable", "--mcp.server.log-file-path=" + log)) {
+            var uri = address(context).resolve("/mcp");
+            var call = """
+                    {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_backend_log"}}
+                    """;
+            var error = send(post(uri, call));
+            assertTrue(error.body().contains("\"isError\":true"), error.body());
+            assertFalse(error.body().contains(directory.toString()));
+            Files.writeString(log, "log-entry\n");
+            var success = send(post(uri, call));
+            assertTrue(success.body().contains("log-entry"), success.body());
         }
     }
 

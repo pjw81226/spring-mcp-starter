@@ -36,9 +36,6 @@ dependencies {
     // Works with Boot 3's managed Jackson annotations, including 2.17.
     runtimeOnly "io.modelcontextprotocol.sdk:mcp-json-jackson2:${mcpSdkVersion}"
 
-    // Log tailing utility
-    implementation 'commons-io:commons-io:2.22.0'
-
     // Reproduce a consumer's BOM, including forced transitive versions.
     testImplementation enforcedPlatform("org.springframework.boot:spring-boot-dependencies:${testBootVersion}")
     testImplementation "org.springframework.boot:spring-boot-starter-${testBootVersion.startsWith('4.') ? 'webmvc' : 'web'}"

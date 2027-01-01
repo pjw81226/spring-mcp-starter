@@ -2,42 +2,31 @@ package com.jang.mcp.starter.tool.builtin;
 
 import com.jang.mcp.starter.annotation.McpParameter;
 import com.jang.mcp.starter.tool.McpToolProvider;
-import org.apache.commons.io.input.ReversedLinesFileReader;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
-import java.io.File;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.io.RandomAccessFile;
+import java.io.UncheckedIOException;
+import java.nio.channels.Channels;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.stream.Collectors;
 
-/**
- * Built-in MCP tool that reads the tail of the application log file.
- * Useful for AI agents to diagnose runtime errors and monitor application behavior.
- *
- * 애플리케이션 로그 파일의 마지막 N줄을 읽는 내장 MCP 도구.
- * AI 에이전트가 런타임 에러를 진단하고 애플리케이션 동작을 모니터링하는 데 유용하다.
- */
+/** Reads only the requested tail of a configured UTF-8 log file. */
 public class BackendLogMcpTool implements McpToolProvider<BackendLogMcpTool.Params> {
 
-    private static final Logger log = LoggerFactory.getLogger(BackendLogMcpTool.class);
     private static final int DEFAULT_LINES = 50;
     private static final int MAX_LINES = 500;
-
-    private final String logFilePath;
+    private final Path file;
 
     public BackendLogMcpTool(String logFilePath) {
-        this.logFilePath = logFilePath;
+        this.file = Path.of(logFilePath);
     }
 
-    /**
-     * Parameter definition for the log tailing tool.
-     *
-     * 로그 테일링 도구의 파라미터 정의.
-     */
     public record Params(
-            @McpParameter(description = "Number of lines to read from the end of the log file (default: 50, max: 500)", required = false)
+            @McpParameter(description = "Number of lines to read (default: 50, max: 500)", required = false)
             Integer lines
     ) {}
 
@@ -48,7 +37,7 @@ public class BackendLogMcpTool implements McpToolProvider<BackendLogMcpTool.Para
 
     @Override
     public String getDescription() {
-        return "Reads the last N lines from the application log file. Useful for diagnosing errors and monitoring runtime behavior.";
+        return "Reads the last N lines from the application log file.";
     }
 
     @Override
@@ -58,37 +47,42 @@ public class BackendLogMcpTool implements McpToolProvider<BackendLogMcpTool.Para
 
     @Override
     public String execute(Params params) {
-        int lines = DEFAULT_LINES;
-        if (params != null && params.lines() != null) {
-            lines = params.lines();
+        int requested = params == null || params.lines() == null ? DEFAULT_LINES : params.lines();
+        int lines = Math.min(Math.max(requested, 1), MAX_LINES);
+        if (!Files.isRegularFile(file)) {
+            throw new IllegalStateException("No regular log file is configured");
         }
-        lines = Math.min(Math.max(lines, 1), MAX_LINES);
-
-        File logFile = new File(logFilePath);
-        if (!logFile.exists()) {
-            return "Log file not found: " + logFilePath;
-        }
-
-        try (ReversedLinesFileReader reader = ReversedLinesFileReader.builder()
-                .setFile(logFile)
-                .setCharset(StandardCharsets.UTF_8)
-                .get()) {
-
-            List<String> result = new ArrayList<>();
-            for (int i = 0; i < lines; i++) {
-                String line = reader.readLine();
-                if (line == null) break;
-                result.add(line);
+        try (var log = new RandomAccessFile(file.toFile(), "r")) {
+            log.seek(tailStart(log, lines));
+            try (var reader = new BufferedReader(Channels.newReader(log.getChannel(), StandardCharsets.UTF_8))) {
+                return reader.lines().limit(lines).collect(Collectors.joining("\n"));
             }
-
-            // Reverse to maintain chronological order
-            // 시간순으로 정렬하기 위해 역순으로 뒤집는다
-            Collections.reverse(result);
-            return String.join("\n", result);
-
-        } catch (Exception e) {
-            log.error("Failed to read log file: {}", logFilePath, e);
-            return "Error reading log file: " + e.getMessage();
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to read application log", e);
         }
+    }
+
+    // CR and LF are single bytes in UTF-8. Decode only after locating a complete line.
+    private static long tailStart(RandomAccessFile log, int lines) throws IOException {
+        long size = log.length();
+        long end = size;
+        byte[] block = new byte[8192];
+        boolean followedByLf = false;
+        while (end > 0) {
+            if (Thread.currentThread().isInterrupted()) {
+                throw new InterruptedIOException("Log read interrupted");
+            }
+            int length = (int) Math.min(end, block.length);
+            end -= length;
+            log.seek(end);
+            log.readFully(block, 0, length);
+            for (int i = length - 1; i >= 0; i--) {
+                boolean separator = block[i] == '\n' || (block[i] == '\r' && !followedByLf);
+                followedByLf = block[i] == '\n';
+                long start = end + i + 1;
+                if (separator && start < size && --lines == 0) return start;
+            }
+        }
+        return 0;
     }
 }

@@ -1,27 +1,24 @@
 package com.jang.mcp.starter.tool.builtin;
 
 import com.jang.mcp.starter.tool.McpToolProvider;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.web.client.RestTemplate;
 
-/**
- * Built-in MCP tool that fetches the OpenAPI (Swagger) specification from the host application.
- * Requires springdoc-openapi to be available in the host application.
- *
- * 호스트 애플리케이션에서 OpenAPI(Swagger) 스펙을 가져오는 내장 MCP 도구.
- * 호스트 앱에 springdoc-openapi가 설정되어 있어야 한다.
- */
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+
+/** Fetches an existing OpenAPI document from the URL configured by the application. */
 public class ApiSpecMcpTool implements McpToolProvider<Void> {
 
-    private static final Logger log = LoggerFactory.getLogger(ApiSpecMcpTool.class);
-
-    private final String apiDocsUrl;
-    private final RestTemplate restTemplate;
+    private final HttpClient client = HttpClient.newHttpClient();
+    private final HttpRequest request;
 
     public ApiSpecMcpTool(String apiDocsUrl) {
-        this.apiDocsUrl = apiDocsUrl;
-        this.restTemplate = new RestTemplate();
+        this.request = HttpRequest.newBuilder(URI.create(apiDocsUrl))
+                .header("Accept", "application/json").GET().build();
     }
 
     @Override
@@ -31,21 +28,22 @@ public class ApiSpecMcpTool implements McpToolProvider<Void> {
 
     @Override
     public String getDescription() {
-        return "Fetches the OpenAPI (Swagger) specification of the host application in JSON format. Useful for understanding available API endpoints.";
+        return "Fetches the OpenAPI specification of the host application in JSON format.";
     }
 
     @Override
     public String execute(Void params) {
         try {
-            String spec = restTemplate.getForObject(apiDocsUrl, String.class);
-            if (spec == null || spec.isBlank()) {
-                return "Empty response from API docs endpoint: " + apiDocsUrl;
+            var response = client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() / 100 != 2 || response.body().isBlank()) {
+                throw new IllegalStateException("No API document returned (HTTP " + response.statusCode() + ")");
             }
-            return spec;
-        } catch (Exception e) {
-            log.error("Failed to fetch API spec from: {}", apiDocsUrl, e);
-            return "Error fetching API spec: " + e.getMessage();
+            return response.body();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("API document request interrupted", e);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to fetch API document", e);
         }
     }
 }
-
