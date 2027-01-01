@@ -82,14 +82,8 @@ public class McpProperties {
     private String apiDocsUrl;
 
     /**
-     * Global timeout for tool execution. Default: 30 seconds.
-     * If a tool does not complete within this duration, the execution is cancelled
-     * and an error is returned to the MCP client.
-     * Individual tools can override this via {@code McpToolProvider.getTimeout()}.
-     *
-     * 도구 실행의 글로벌 타임아웃. 기본값: 30초.
-     * 이 시간 내에 도구가 완료되지 않으면 실행이 취소되고 MCP 클라이언트에 에러가 반환된다.
-     * 개별 도구는 {@code McpToolProvider.getTimeout()}으로 오버라이드할 수 있다.
+     * Deadline for a tool call. Expiry requests interruption of the worker.
+     * Tools can override this with McpToolProvider.getTimeout().
      */
     private Duration toolTimeout = Duration.ofSeconds(30);
 

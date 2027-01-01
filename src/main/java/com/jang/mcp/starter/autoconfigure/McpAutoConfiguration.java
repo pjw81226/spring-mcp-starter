@@ -6,7 +6,6 @@ import com.jang.mcp.starter.tool.McpToolProvider;
 import com.jang.mcp.starter.tool.builtin.ApiSpecMcpTool;
 import com.jang.mcp.starter.tool.builtin.BackendLogMcpTool;
 import com.jang.mcp.starter.util.ArgumentConverter;
-import com.jang.mcp.starter.util.McpSchemaGenerator;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.McpSyncServer;
@@ -14,8 +13,6 @@ import io.modelcontextprotocol.server.transport.DefaultServerTransportSecurityVa
 import io.modelcontextprotocol.server.transport.HttpServletSseServerTransportProvider;
 import io.modelcontextprotocol.spec.McpSchema;
 import jakarta.servlet.ServletContext;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -24,14 +21,9 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 
-import java.time.Duration;
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 import static com.jang.mcp.starter.controller.McpSseTransportFactory.endpoint;
 
@@ -42,8 +34,6 @@ import static com.jang.mcp.starter.controller.McpSseTransportFactory.endpoint;
 @EnableConfigurationProperties(McpProperties.class)
 @SuppressWarnings("deprecation") // HTTP+SSE support for existing clients
 public class McpAutoConfiguration {
-
-    private static final Logger log = LoggerFactory.getLogger(McpAutoConfiguration.class);
 
     @Bean
     public HttpServletSseServerTransportProvider mcpTransportProvider(McpProperties properties, ServletContext context) {
@@ -74,40 +64,35 @@ public class McpAutoConfiguration {
         return new ApiSpecMcpTool(properties.getApiDocsUrl());
     }
 
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(ObjectMapper.class)
+    static class Jackson2Configuration {
+        @Bean
+        ArgumentConverter.Mapper mcpArgumentMapper(ObjectProvider<ObjectMapper> mappers) {
+            var mapper = mappers.getIfUnique();
+            return mapper == null ? McpJsonDefaults.getMapper()::convertValue : mapper::convertValue;
+        }
+    }
+
     @Bean(destroyMethod = "closeGracefully")
     public McpSyncServer mcpSyncServer(HttpServletSseServerTransportProvider transportProvider,
-            List<McpToolProvider<?>> providers, ObjectProvider<ObjectMapper> mappers, McpProperties properties) {
+            List<McpToolProvider<?>> providers, ObjectProvider<ArgumentConverter.Mapper> mappers, McpProperties properties) {
         var server = McpServer.sync(transportProvider)
+                // Servlet requests already run on blocking threads. Only the tool needs a worker.
+                .immediateExecution(true)
                 .serverInfo(properties.getName(), properties.getVersion())
                 .capabilities(McpSchema.ServerCapabilities.builder().tools(false).build());
 
+        var mapper = mappers.getIfAvailable(() -> McpJsonDefaults.getMapper()::convertValue);
         for (var provider : providers) {
-            register(server, provider, mappers.getIfUnique(), properties.getToolTimeout());
+            var binding = McpToolBinding.bind(provider, properties.getToolTimeout(), mapper);
+            var tool = McpSchema.Tool.builder(binding.name(), binding.schema())
+                    .description(binding.description()).build();
+            server.toolCall(tool, (exchange, request) -> {
+                var result = binding.call(request.arguments());
+                return McpSchema.CallToolResult.builder().addTextContent(result.text()).isError(result.error()).build();
+            });
         }
         return server.build();
-    }
-
-    private static <T> void register(McpServer.SyncSpecification<?> server, McpToolProvider<T> provider,
-            ObjectMapper mapper, Duration defaultTimeout) {
-        Class<T> type = provider.getParameterType();
-        var tool = McpSchema.Tool.builder(provider.getName(), McpSchemaGenerator.generate(type))
-                .description(provider.getDescription()).build();
-        Duration timeout = Objects.requireNonNullElse(provider.getTimeout(), defaultTimeout);
-        server.toolCall(tool, (exchange, request) -> {
-            try {
-                var arguments = request.arguments() != null ? request.arguments() : Map.<String, Object>of();
-                T params = type == null || type == Void.class ? null : mapper != null
-                        ? ArgumentConverter.convert(arguments, type, mapper)
-                        : McpJsonDefaults.getMapper().convertValue(arguments, type);
-                String result = CompletableFuture.supplyAsync(() -> provider.execute(params))
-                        .orTimeout(timeout.toMillis(), TimeUnit.MILLISECONDS).join();
-                return McpSchema.CallToolResult.builder().addTextContent(result).build();
-            } catch (Exception e) {
-                log.error("MCP tool '{}' failed", tool.name(), e);
-                String message = e.getCause() instanceof TimeoutException
-                        ? "Tool timed out after " + timeout : "Tool execution failed";
-                return McpSchema.CallToolResult.builder().addTextContent(message).isError(true).build();
-            }
-        });
     }
 }
