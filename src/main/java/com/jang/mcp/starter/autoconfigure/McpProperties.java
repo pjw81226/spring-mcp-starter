@@ -22,6 +22,16 @@ public class McpProperties {
      */
     private boolean enabled = true;
 
+    /** Legacy HTTP+SSE endpoints for clients that use MCP 2024-11-05. */
+    private boolean sseEnabled = true;
+
+    /** Single-endpoint Streamable HTTP at base-url. */
+    private HttpMode httpMode = HttpMode.DISABLED;
+
+    public enum HttpMode {
+        DISABLED, STREAMABLE
+    }
+
     /**
      * Server name reported to MCP clients during initialization.
      *
@@ -87,7 +97,21 @@ public class McpProperties {
      */
     private Duration toolTimeout = Duration.ofSeconds(30);
 
-    // Getters and Setters
+    public boolean isSseEnabled() {
+        return sseEnabled;
+    }
+
+    public void setSseEnabled(boolean sseEnabled) {
+        this.sseEnabled = sseEnabled;
+    }
+
+    public HttpMode getHttpMode() {
+        return httpMode;
+    }
+
+    public void setHttpMode(HttpMode httpMode) {
+        this.httpMode = httpMode;
+    }
 
     public boolean isEnabled() {
         return enabled;
@@ -113,12 +137,20 @@ public class McpProperties {
         this.version = version;
     }
 
+    private static String path(String value, String property) {
+        if (value == null || !value.matches("/[A-Za-z0-9._~-]+(/[A-Za-z0-9._~-]+)*/?")
+                || List.of(value.split("/")).stream().anyMatch(part -> part.equals(".") || part.equals(".."))) {
+            throw new IllegalArgumentException("mcp.server." + property + " must be an absolute servlet path");
+        }
+        return value.endsWith("/") ? value.substring(0, value.length() - 1) : value;
+    }
+
     public String getBaseUrl() {
         return baseUrl;
     }
 
     public void setBaseUrl(String baseUrl) {
-        this.baseUrl = baseUrl;
+        this.baseUrl = path(baseUrl, "base-url");
     }
 
     public String getSseEndpoint() {
@@ -126,7 +158,7 @@ public class McpProperties {
     }
 
     public void setSseEndpoint(String sseEndpoint) {
-        this.sseEndpoint = sseEndpoint;
+        this.sseEndpoint = path(sseEndpoint, "sse-endpoint");
     }
 
     public String getMessageEndpoint() {
@@ -134,7 +166,7 @@ public class McpProperties {
     }
 
     public void setMessageEndpoint(String messageEndpoint) {
-        this.messageEndpoint = messageEndpoint;
+        this.messageEndpoint = path(messageEndpoint, "message-endpoint");
     }
 
     public List<String> getAllowedOrigins() {

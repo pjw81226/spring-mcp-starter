@@ -8,9 +8,11 @@ import com.jang.mcp.starter.tool.builtin.BackendLogMcpTool;
 import com.jang.mcp.starter.util.ArgumentConverter;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.server.McpServer;
+import io.modelcontextprotocol.server.McpStatelessSyncServer;
 import io.modelcontextprotocol.server.McpSyncServer;
 import io.modelcontextprotocol.server.transport.DefaultServerTransportSecurityValidator;
 import io.modelcontextprotocol.server.transport.HttpServletSseServerTransportProvider;
+import io.modelcontextprotocol.server.transport.HttpServletStatelessServerTransport;
 import io.modelcontextprotocol.spec.McpSchema;
 import jakarta.servlet.ServletContext;
 import org.springframework.beans.factory.ObjectProvider;
@@ -32,25 +34,7 @@ import static com.jang.mcp.starter.controller.McpSseTransportFactory.endpoint;
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @ConditionalOnProperty(prefix = "mcp.server", name = "enabled", havingValue = "true", matchIfMissing = true)
 @EnableConfigurationProperties(McpProperties.class)
-@SuppressWarnings("deprecation") // HTTP+SSE support for existing clients
 public class McpAutoConfiguration {
-
-    @Bean
-    public HttpServletSseServerTransportProvider mcpTransportProvider(McpProperties properties, ServletContext context) {
-        var validator = DefaultServerTransportSecurityValidator.builder()
-                .allowedOrigins(properties.getAllowedOrigins()).allowedHosts(properties.getAllowedHosts()).build();
-        return McpSseTransportFactory.createTransportProvider(context.getContextPath(),
-                endpoint(properties.getBaseUrl(), properties.getSseEndpoint()),
-                endpoint(properties.getBaseUrl(), properties.getMessageEndpoint()), validator);
-    }
-
-    @Bean
-    public ServletRegistrationBean<HttpServletSseServerTransportProvider> mcpServletRegistration(
-            HttpServletSseServerTransportProvider transportProvider, McpProperties properties) {
-        return McpSseTransportFactory.createServletRegistration(transportProvider,
-                endpoint(properties.getBaseUrl(), properties.getSseEndpoint()),
-                endpoint(properties.getBaseUrl(), properties.getMessageEndpoint()));
-    }
 
     @Bean
     @ConditionalOnProperty(prefix = "mcp.server", name = "log-file-path")
@@ -74,25 +58,81 @@ public class McpAutoConfiguration {
         }
     }
 
-    @Bean(destroyMethod = "closeGracefully")
-    public McpSyncServer mcpSyncServer(HttpServletSseServerTransportProvider transportProvider,
-            List<McpToolProvider<?>> providers, ObjectProvider<ArgumentConverter.Mapper> mappers, McpProperties properties) {
-        var server = McpServer.sync(transportProvider)
-                // Servlet requests already run on blocking threads. Only the tool needs a worker.
-                .immediateExecution(true)
-                .serverInfo(properties.getName(), properties.getVersion())
-                .capabilities(McpSchema.ServerCapabilities.builder().tools(false).build());
-
+    @Bean
+    McpToolCatalog mcpToolCatalog(List<McpToolProvider<?>> providers, ObjectProvider<ArgumentConverter.Mapper> mappers,
+                                  McpProperties properties) {
         var mapper = mappers.getIfAvailable(() -> McpJsonDefaults.getMapper()::convertValue);
-        for (var provider : providers) {
-            var binding = McpToolBinding.bind(provider, properties.getToolTimeout(), mapper);
-            var tool = McpSchema.Tool.builder(binding.name(), binding.schema())
-                    .description(binding.description()).build();
-            server.toolCall(tool, (exchange, request) -> {
-                var result = binding.call(request.arguments());
-                return McpSchema.CallToolResult.builder().addTextContent(result.text()).isError(result.error()).build();
-            });
+        return McpToolCatalog.create(providers, properties.getToolTimeout(), mapper);
+    }
+
+    static DefaultServerTransportSecurityValidator validator(McpProperties properties) {
+        return DefaultServerTransportSecurityValidator.builder()
+                .allowedOrigins(properties.getAllowedOrigins()).allowedHosts(properties.getAllowedHosts()).build();
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnProperty(prefix = "mcp.server", name = "sse-enabled", havingValue = "true", matchIfMissing = true)
+    @SuppressWarnings("deprecation")
+    static class SseConfiguration {
+        @Bean
+        HttpServletSseServerTransportProvider mcpTransportProvider(McpProperties properties, ServletContext context) {
+            String events = endpoint(properties.getBaseUrl(), properties.getSseEndpoint());
+            String messages = endpoint(properties.getBaseUrl(), properties.getMessageEndpoint());
+            if (events.equals(messages)) {
+                throw new IllegalArgumentException("MCP SSE and message paths must be distinct");
+            }
+            return McpSseTransportFactory.createTransportProvider(context.getContextPath(), events, messages,
+                    validator(properties));
         }
-        return server.build();
+
+        @Bean
+        ServletRegistrationBean<HttpServletSseServerTransportProvider> mcpServletRegistration(
+                HttpServletSseServerTransportProvider transportProvider, McpProperties properties) {
+            return McpSseTransportFactory.createServletRegistration(transportProvider,
+                    endpoint(properties.getBaseUrl(), properties.getSseEndpoint()),
+                    endpoint(properties.getBaseUrl(), properties.getMessageEndpoint()));
+        }
+
+        @Bean(destroyMethod = "closeGracefully")
+        McpSyncServer mcpSyncServer(HttpServletSseServerTransportProvider transportProvider,
+                                    McpToolCatalog catalog, McpProperties properties) {
+            var server = McpServer.sync(transportProvider)
+                    .immediateExecution(true)
+                    .serverInfo(properties.getName(), properties.getVersion())
+                    .capabilities(McpSchema.ServerCapabilities.builder().tools(false).build());
+            for (var tool : catalog.tools()) {
+                server.toolCall(McpToolCatalog.definition(tool), (exchange, request) -> McpToolCatalog.call(tool, request));
+            }
+            return server.build();
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnProperty(prefix = "mcp.server", name = "http-mode", havingValue = "streamable")
+    static class StreamableConfiguration {
+        @Bean
+        HttpServletStatelessServerTransport mcpHttpTransport(McpProperties properties) {
+            return HttpServletStatelessServerTransport.builder()
+                    .messageEndpoint(properties.getBaseUrl()).httpHeaderValidator(validator(properties)).build();
+        }
+
+        @Bean
+        ServletRegistrationBean<HttpServletStatelessServerTransport> mcpHttpServletRegistration(
+                HttpServletStatelessServerTransport transport, McpProperties properties) {
+            return new ServletRegistrationBean<>(transport, properties.getBaseUrl());
+        }
+
+        @Bean(destroyMethod = "closeGracefully")
+        McpStatelessSyncServer mcpHttpServer(HttpServletStatelessServerTransport transport,
+                                             McpToolCatalog catalog, McpProperties properties) {
+            var server = McpServer.sync(transport)
+                    .immediateExecution(true)
+                    .serverInfo(properties.getName(), properties.getVersion())
+                    .capabilities(McpSchema.ServerCapabilities.builder().tools(false).build());
+            for (var tool : catalog.tools()) {
+                server.toolCall(McpToolCatalog.definition(tool), (exchange, request) -> McpToolCatalog.call(tool, request));
+            }
+            return server.build();
+        }
     }
 }

@@ -39,7 +39,7 @@ class McpServerIntegrationTest {
             {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
             """;
     private static final String CALL = """
-            {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"echo","arguments":{"text":"안녕"}}}
+            {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{\"name\":\"echo\","arguments":{\"text\":\"안녕\"}}}
             """;
 
     @SpringBootConfiguration
@@ -121,6 +121,41 @@ class McpServerIntegrationTest {
             assertFalse(context.containsBean("mcpServletRegistration"));
             assertFalse(context.containsBean("backendLogMcpTool"));
             assertTrue(context.getBeansOfType(McpSyncServer.class).isEmpty());
+        }
+    }
+
+    private HttpResponse<String> send(HttpRequest.Builder request) throws Exception {
+        return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void streamableHttpSupportsInitializeListAndCallAlongsideSse() throws Exception {
+        try (var context = start("--mcp.server.http-mode=streamable", "--mcp.server.allowed-origins=https://app.example")) {
+            var uri = address(context).resolve("/mcp");
+            var init = send(post(uri, INITIALIZE.formatted("2025-11-25")).header("Origin", "https://app.example"));
+            assertEquals(200, init.statusCode(), init.body());
+            assertTrue(init.body().contains("\"protocolVersion\":\"2025-11-25\""));
+            assertTrue(init.headers().firstValue("Mcp-Session-Id").isEmpty());
+            assertEquals(202, send(post(uri, READY)).statusCode());
+            assertTrue(send(post(uri, LIST)).body().contains("\"name\":\"echo\""));
+            assertTrue(send(post(uri, CALL)).body().contains("echo-안녕"));
+            assertEquals(405, send(request(uri).GET()).statusCode());
+            assertEquals(403, send(post(uri, CALL).header("Origin", "https://untrusted.example")).statusCode());
+            verifySse(context, "/mcp/sse", "/mcp/message");
+        }
+    }
+
+    @Test
+    void httpOnlyUsesTheConfiguredBaseAndValidatesArguments() throws Exception {
+        try (var context = start("--mcp.server.http-mode=streamable", "--mcp.server.sse-enabled=false",
+                "--mcp.server.base-url=/tools", "--server.servlet.context-path=/api")) {
+            var uri = address(context).resolve("/api/tools");
+            assertEquals(404, send(request(uri.resolve("/api/tools/sse")).GET()).statusCode());
+            assertTrue(send(post(uri, CALL)).body().contains("echo-안녕"));
+            var invalid = send(post(uri, CALL.replace("\"text\":\"안녕\"", "")));
+            assertEquals(200, invalid.statusCode(), invalid.body());
+            assertTrue(invalid.body().contains("\"isError\":true"), invalid.body());
+            assertFalse(invalid.body().contains("echo-null"));
         }
     }
 
