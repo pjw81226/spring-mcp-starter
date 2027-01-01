@@ -24,6 +24,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 
 import java.util.List;
 
@@ -34,6 +35,7 @@ import static com.jang.mcp.starter.controller.McpSseTransportFactory.endpoint;
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @ConditionalOnProperty(prefix = "mcp.server", name = "enabled", havingValue = "true", matchIfMissing = true)
 @EnableConfigurationProperties(McpProperties.class)
+@Import(ModernHttpConfiguration.class)
 public class McpAutoConfiguration {
 
     @Bean

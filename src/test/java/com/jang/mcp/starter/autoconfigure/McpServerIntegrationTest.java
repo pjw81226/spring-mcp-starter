@@ -159,6 +159,34 @@ class McpServerIntegrationTest {
         }
     }
 
+    private HttpRequest.Builder modern(URI uri, String method, String params) {
+        String body = """
+                {"jsonrpc":"2.0","id":1,"method":"%s","params":{
+                  "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",
+                           "io.modelcontextprotocol/clientCapabilities":{}}%s}}
+                """.formatted(method, params);
+        return post(uri, body).header("Mcp-Method", method).header("MCP-Protocol-Version", "2026-07-28");
+    }
+
+    @Test
+    void modernHttpUsesDiscoveryAndChecksMirroredHeaders() throws Exception {
+        try (var context = start("--mcp.server.http-mode=modern", "--mcp.server.sse-enabled=false")) {
+            var uri = address(context).resolve("/mcp");
+            var discovery = send(modern(uri, "server/discover", ""));
+            assertEquals(200, discovery.statusCode(), discovery.body());
+            assertTrue(discovery.body().contains("spring-mcp-server"));
+            assertTrue(discovery.body().contains("2026-07-28"));
+            var list = send(modern(uri, "tools/list", ""));
+            assertTrue(list.body().contains("\"name\":\"echo\""), list.body());
+            var args = ",\"name\":\"echo\",\"arguments\":{\"text\":\"hello\"}";
+            var result = send(modern(uri, "tools/call", args).header("Mcp-Name", "echo"));
+            assertEquals(200, result.statusCode(), result.body());
+            assertTrue(result.body().contains("echo-hello"), result.body());
+            assertEquals(400, send(modern(uri, "tools/call", args).header("Mcp-Name", "different")).statusCode());
+            assertEquals(403, send(modern(uri, "tools/list", "").header("Origin", "https://untrusted.example")).statusCode());
+        }
+    }
+
     private void verifySse(ConfigurableApplicationContext context, String events, String messages) throws Exception {
         URI base = address(context);
         var response = client.send(request(base.resolve(events)).GET().build(), HttpResponse.BodyHandlers.ofInputStream());

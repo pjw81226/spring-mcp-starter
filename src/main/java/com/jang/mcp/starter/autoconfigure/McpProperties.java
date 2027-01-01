@@ -29,7 +29,7 @@ public class McpProperties {
     private HttpMode httpMode = HttpMode.DISABLED;
 
     public enum HttpMode {
-        DISABLED, STREAMABLE
+        DISABLED, STREAMABLE, MODERN
     }
 
     /**
