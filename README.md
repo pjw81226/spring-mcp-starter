@@ -1,245 +1,153 @@
 # Spring Boot MCP Starter
 
-[![JitPack](https://jitpack.io/v/pjw81226/spring-mcp-starter.svg)](https://jitpack.io/#pjw81226/spring-mcp-starter)
-[![Java 17+](https://img.shields.io/badge/Java-17%2B-blue)](https://github.com/pjw81226/spring-mcp-starter)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+**English** | [한국어](README.ko.md) | [MIT license](LICENSE)
 
-**English** | [한국어](README.ko.md)
+Expose Spring beans as MCP tools in an existing **Spring MVC** application. The starter uses the [official MCP Java SDK](https://github.com/modelcontextprotocol/java-sdk) without Spring AI, model clients or a model API key. It requires Java 17+ and a servlet application running Spring Boot 3.3 or later, including Boot 4.
 
-A lightweight Spring Boot starter that automatically configures an MCP (Model Context Protocol) server with SSE transport.
-No Spring AI dependency required -- just the official `mcp-sdk-java`.
+This guide covers the **unreleased 0.1.0-SNAPSHOT** in this checkout. The [JitPack release v0.0.2](https://jitpack.io/#pjw81226/spring-mcp-starter/v0.0.2) only supports legacy SSE.
 
----
+## Local example
 
-## Features
+Run the [echo application](example/src/main/java/example/Application.java) from this checkout. The Gradle composite build uses the local starter source. The example binds to `127.0.0.1` and enables both HTTP and SSE.
 
-- **Zero-config MCP server** -- Add the dependency and it just works.
-- **SSE transport** -- Built on the official `HttpServletSseServerTransportProvider` from the MCP Java SDK.
-- **Annotation-driven schema** -- Define tool parameters with Java Records and `@McpParameter`. No manual JSON Schema writing.
-- **Type-safe parameters** -- Generic `McpToolProvider<T>` interface with automatic JSON-to-object conversion. No more manual `Map` casting.
-- **Auto-discovery** -- Any Spring bean implementing `McpToolProvider<T>` is automatically registered as an MCP tool.
-- **Built-in tools** -- Log tailing and OpenAPI spec extraction included out of the box.
-- **Spring Boot 3.3+ and 4.x compatible**
-
----
-
-## Requirements
-
-- Java 17+
-- Spring Boot 3.3+ (including 4.x)
-
----
-
-## Quick Start
-
-### 1. Add the dependency
-
-**Gradle**
-
-Add the JitPack repository to your root `settings.gradle`:
-```groovy
-dependencyResolutionManagement {
-    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-    repositories {
-        mavenCentral()
-        maven { url 'https://jitpack.io' }
-    }
-}
+```sh
+./gradlew -p example run
 ```
 
-Then add the dependency:
+In another terminal, send a single request to the stateless HTTP endpoint.
+
+```sh
+curl -fsS http://127.0.0.1:8080/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -H 'MCP-Protocol-Version: 2025-11-25' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","arguments":{"text":"hello"}}}'
+```
+
+The response contains `hello` in `result.content[0].text`. Point a Streamable HTTP client at `http://127.0.0.1:8080/mcp` or an SSE client at `http://127.0.0.1:8080/mcp/sse`.
+
+## Installation in a Spring MVC app
+
+Run `./gradlew publishToMavenLocal` in this checkout. Keep the application's existing Spring Boot BOM and web starter. For Gradle, add `mavenLocal()` to the application's repositories and add the following dependency.
+
 ```groovy
 dependencies {
-    implementation 'com.github.pjw81226:spring-mcp-starter:v0.0.2'
+    implementation 'com.jang.mcp:spring-automcp-library:0.1.0-SNAPSHOT'
 }
 ```
 
-**Maven**
+For Maven, use the same local publication.
 
-Add the JitPack repository:
-```xml
-<repositories>
-    <repository>
-        <id>jitpack.io</id>
-        <url>https://jitpack.io</url>
-    </repository>
-</repositories>
-```
-
-Then add the dependency:
 ```xml
 <dependency>
-    <groupId>com.github.pjw81226</groupId>
-    <artifactId>spring-mcp-starter</artifactId>
-    <version>v0.0.2</version>
+    <groupId>com.jang.mcp</groupId>
+    <artifactId>spring-automcp-library</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
 </dependency>
 ```
 
-### 2. Configure `application.yml`
+The default SDK adapter uses Jackson 2 and works on both Boot generations without overriding `jackson-annotations`. **For a smaller Boot 4 classpath**, use the following Gradle block in place of the one above. It reuses Boot 4's Jackson 3. For Maven, apply the same exclusion and declare the replacement with runtime scope. Keep exactly one SDK JSON adapter.
+
+```groovy
+dependencies {
+    implementation('com.jang.mcp:spring-automcp-library:0.1.0-SNAPSHOT') {
+        exclude group: 'io.modelcontextprotocol.sdk', module: 'mcp-json-jackson2'
+    }
+    runtimeOnly 'io.modelcontextprotocol.sdk:mcp-json-jackson3:2.2.1'
+}
+```
+
+## Tool definition
+
+Register a Spring bean implementing `McpToolProvider<T>`. The starter infers the input record and generates a JSON Schema. The SDK validates requests before invoking the tool.
+
+```java
+import com.jang.mcp.starter.annotation.McpParameter;
+import com.jang.mcp.starter.tool.McpToolProvider;
+import org.springframework.stereotype.Component;
+
+@Component
+class EchoTool implements McpToolProvider<EchoTool.Input> {
+    public record Input(@McpParameter(description = "Text to repeat") String text) {}
+
+    @Override
+    public String getName() { return "echo"; }
+
+    @Override
+    public String getDescription() { return "Repeat the supplied text."; }
+
+    @Override
+    public String execute(Input input) { return input.text(); }
+}
+```
+
+- Use `McpToolProvider<Void>` for a tool without arguments. Its `execute` method receives `null`.
+- An annotated field is required unless `required = false`. Unannotated fields are optional. Use boxed types for optional numbers. The schema supports nested records, enums, arrays, lists and maps.
+- Override `getParameterType()` if the generic type cannot be resolved. Duplicate or invalid tool names prevent startup.
+- Override `getTimeout()` to return a positive `Duration` for one tool. A timeout returns `isError: true` and requests interruption. Code that ignores interruptions can keep running. Set timeouts on downstream I/O as well.
+
+## Transport selection
+
+A starter installation enables **legacy SSE only** by default. For HTTP only, set these properties in `application.yml`. Omit `sse-enabled: false` to keep both endpoints.
 
 ```yaml
 mcp:
   server:
     name: my-app
-    version: 1.0.0
-    # The starter will read from this existing log file for the 'read_backend_log' tool.
-    # (Note: This starter does not generate logs, it only reads them)
-    log-file-path: logs/application.log      
-
-    # The starter will fetch the existing OpenAPI spec from this URL for the 'get_api_spec' tool.
-    # (Note: This starter does not generate Swagger/OpenAPI docs)
-    api-docs-url: http://localhost:8080/v3/api-docs  
+    http-mode: streamable
+    sse-enabled: false
 ```
 
-### 3. Create a custom tool
-
-```java
-// Tool with parameters
-@Component
-public class HealthCheckTool implements McpToolProvider<HealthCheckTool.Params> {
-
-    public record Params(
-        @McpParameter(description = "Target service name to check")
-        String serviceName
-    ) {}
-
-    @Override
-    public String getName() {
-        return "health_check";
-    }
-
-    @Override
-    public String getDescription() {
-        return "Checks the health status of a specified service.";
-    }
-
-    @Override
-    public Class<Params> getParameterType() {
-        return Params.class;
-    }
-
-    @Override
-    public String execute(Params params) {
-        // Type-safe, no casting needed
-        return params.serviceName() + " is healthy";
-    }
-}
-
-// Parameterless tool — no getParameterType() override needed
-@Component
-public class PingTool implements McpToolProvider<Void> {
-
-    @Override
-    public String getName() { return "ping"; }
-
-    @Override
-    public String getDescription() { return "Returns pong."; }
-
-    @Override
-    public String execute(Void params) { return "pong"; }
-}
-```
-
-That's it. The tool is now available to any MCP client (Cursor, Claude Desktop, etc.) at:
-
-```
-SSE endpoint:     GET  /mcp/sse
-Message endpoint: POST /mcp/message
-```
-
----
-
-## Built-in Tools
-
-These tools are registered automatically when the corresponding property is set.
-
-| Tool name | Trigger property | Description |
+| Client protocol | Configuration | Default path and behavior |
 |---|---|---|
-| `read_backend_log` | `mcp.server.log-file-path` | Reads the last N lines from the application log file (default: 50, max: 500) |
-| `get_api_spec` | `mcp.server.api-docs-url` | Fetches the OpenAPI JSON spec from the host application |
+| [HTTP+SSE, 2024-11-05](https://modelcontextprotocol.io/specification/2024-11-05/basic/transports) | `sse-enabled: true` | `GET /mcp/sse` announces `POST /mcp/message?sessionId=…`. Responses arrive on the SSE connection. |
+| [Streamable HTTP, 2025-03-26 through 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) | `http-mode: streamable` | `POST /mcp` supports `initialize` and JSON responses. No server session, replay or persistent GET stream. |
+| [Streamable HTTP, 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) | `http-mode: modern` | `POST /mcp` supports `server/discover` and requires per-request metadata and matching protocol headers. |
 
----
+Choose the HTTP mode your client supports. Both HTTP modes use the same path, so only one can be enabled at a time. All paths include the application's servlet context path, if configured.
 
-## Configuration Reference
+## Configuration
 
-All properties are under the `mcp.server` prefix.
+All keys use the `mcp.server` prefix.
 
-| Property | Default | Description |
+| Key | Default | Purpose |
 |---|---|---|
-| `enabled` | `true` | Enable/disable the MCP server |
-| `name` | `spring-mcp-server` | Server name reported to MCP clients |
-| `version` | `1.0.0` | Server version reported to MCP clients |
-| `base-url` | `/mcp` | Base URL for the MCP servlet |
-| `sse-endpoint` | `/sse` | SSE connection endpoint (relative to base-url) |
-| `message-endpoint` | `/mcp/message` | Message endpoint for client requests |
-| `log-file-path` | _(none)_ | Path to log file. Enables `read_backend_log` tool when set |
-| `api-docs-url` | _(none)_ | OpenAPI docs URL. Enables `get_api_spec` tool when set |
+| `enabled` | `true` | Enable the starter in servlet applications |
+| `name`, `version` | `spring-mcp-server`, `1.0.0` | Server identity reported to clients |
+| `http-mode` | `disabled` | `disabled`, `streamable` or `modern` |
+| `sse-enabled` | `true` | Enable the two legacy SSE paths |
+| `base-url` | `/mcp` | HTTP endpoint and prefix for SSE paths |
+| `sse-endpoint`, `message-endpoint` | `/sse`, `/message` | Suffixes under the base path. Already prefixed paths such as `/mcp/message` also work. |
+| `tool-timeout` | `30s` | Global tool execution deadline |
+| `allowed-origins` | `[]` | Allowlisted origins such as `https://app.example.com`. An unlisted Origin receives HTTP 403. Clients without Origin are accepted. |
+| `allowed-hosts` | `[]` | Optional Host allowlist, including the port. An empty list skips Host checks. |
+| `log-file-path` | unset | Enable `read_backend_log` on an existing UTF-8 file. Returns the last 50 lines by default, up to 500. |
+| `api-docs-url` | unset | Enable `get_api_spec` for an existing HTTP(S) OpenAPI document. No Springdoc dependency is required. |
 
----
+**Access control belongs to the host application.** Require authentication and authorization for every enabled MCP path before exposing it to other users. Origin and Host checks do not authenticate clients or configure CORS. Keep log access disabled unless callers can read raw application logs.
 
-## Architecture
+## Runtime dependencies
 
-```
-Host Application
-  +-- spring-automcp-library (this starter)
-        |
-        +-- McpAutoConfiguration
-        |     +-- Collects all McpToolProvider beans
-        |     +-- Generates JSON Schema via McpSchemaGenerator
-        |     +-- Registers tools with McpSyncServer
-        |
-        +-- McpSseTransportFactory
-        |     +-- Creates HttpServletSseServerTransportProvider
-        |     +-- Registers as Servlet (async-supported)
-        |
-        +-- Built-in Tools (conditional)
-              +-- BackendLogMcpTool   (if log-file-path is set)
-              +-- ApiSpecMcpTool      (if api-docs-url is set)
-```
+Additional runtime JARs over a bare MVC app with the same enforced Boot BOM. The starter JAR is included. Sizes use decimal MB and measure files on disk, not memory usage or startup time.
 
-```
-MCP Client (Cursor, Claude, etc.)
-    |
-    |  GET /mcp/sse          --> SSE connection established
-    |  POST /mcp/message     --> Tool call request / response
-    |
-Host Application + MCP Server
+| MVC host | This starter | Spring AI MCP WebMVC starter |
+|---|---|---|
+| Boot 3.5.16 | 9 JARs, 3.86 MB | 1.1.8 — 34 JARs, 10.43 MB |
+| Boot 4.2.1 | 9 JARs, 4.21 MB with Jackson 3. Default installation uses 10 JARs, 6.21 MB. | 2.1.1 — 32 JARs, 11.94 MB |
+
+The [comparison task](example/compare.gradle) subtracts modules already present in the MVC app by group and artifact. Only the comparison resolves the Spring AI reference dependencies. Spring AI provides a broader feature set. This starter focuses on servlet-based tools with text results.
+
+```sh
+./gradlew -p example compareRuntime -PbootVersion=3.5.16
+./gradlew -p example compareRuntime -PbootVersion=4.2.1
 ```
 
----
+## Local tests
 
-## Example
+The suite starts embedded servlet containers on loopback and exercises the actual HTTP endpoints. The default test host is Boot 3.3.0.
 
-See the [example project](https://github.com/pjw81226/spring-mcp-starter/tree/example-code/example) for a complete working demo with custom tools (`get_server_info`, `get_db_schema`, `get_spring_beans`).
-
----
-
-## Troubleshooting
-
-### `NoSuchFieldError: POJO` on MCP message endpoint
-
-**Symptom**: SSE connection (`/mcp/sse`) works fine, but POST requests to the message endpoint return HTTP 500 with:
+```sh
+./gradlew check
+./gradlew test -PtestBootVersion=4.2.1
+./gradlew test -PtestBootVersion=4.2.1 -PtestJackson3
 ```
-java.lang.NoSuchFieldError: POJO
-  at tools.jackson.databind.deser.DeserializerCache._createDeserializer2(...)
-```
-
-**Cause**: The MCP Java SDK (v1.1.1) uses Jackson 3.x, which depends on `jackson-annotations:2.20`.
-Spring Boot's BOM (`io.spring.dependency-management` plugin) forces `jackson-annotations` down to `2.18.x`, causing an incompatibility.
-
-**Fix**: Explicitly declare `jackson-annotations:2.20` in your `build.gradle` to override the BOM:
-
-```groovy
-dependencies {
-    implementation 'com.github.pjw81226:spring-mcp-starter:v0.0.2'
-
-    // Required: override Spring Boot BOM's jackson-annotations version
-    implementation 'com.fasterxml.jackson.core:jackson-annotations:2.20'
-}
-```
-
----
-
-## License
-
-[MIT](LICENSE)

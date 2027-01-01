@@ -1,245 +1,153 @@
 # Spring Boot MCP Starter
 
-[![JitPack](https://jitpack.io/v/pjw81226/spring-mcp-starter.svg)](https://jitpack.io/#pjw81226/spring-mcp-starter)
-[![Java 17+](https://img.shields.io/badge/Java-17%2B-blue)](https://github.com/pjw81226/spring-mcp-starter)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[English](README.md) | **한국어** | [MIT 라이선스](LICENSE)
 
-[English](README.md) | **한국어**
+기존 **Spring MVC 앱**에 MCP 서버를 붙이는 스타터입니다. Spring 빈으로 등록한 도구를 MCP 클라이언트에서 호출할 수 있습니다. [공식 MCP Java SDK](https://github.com/modelcontextprotocol/java-sdk)를 사용하며 Spring AI나 모델 API 키는 필요 없습니다. Java 17 이상, Spring Boot 3.3 이상과 4.x의 서블릿 앱에서 쓸 수 있습니다.
 
-Spring Boot 애플리케이션에 추가하기만 하면 MCP(Model Context Protocol) 서버를 SSE 방식으로 자동 구성해주는 초경량 스타터 라이브러리입니다.
-Spring AI 의존성 없이 공식 `mcp-sdk-java`만 사용합니다.
+이 문서는 **아직 배포하지 않은 0.1.0-SNAPSHOT** 기준입니다. [JitPack의 v0.0.2](https://jitpack.io/#pjw81226/spring-mcp-starter/v0.0.2)는 기존 SSE 방식만 지원합니다.
 
----
+## 로컬 예제
 
-## 주요 기능
+저장소 루트에서 [echo 예제](example/src/main/java/example/Application.java)를 실행합니다. Gradle이 현재 소스를 함께 빌드하므로 별도로 설치할 필요가 없습니다. 예제는 `127.0.0.1`에서만 요청을 받고 HTTP와 SSE를 모두 지원합니다.
 
-- **설정 없이 MCP 서버 구동** -- 의존성만 추가하면 바로 동작합니다.
-- **SSE 기반 통신** -- MCP Java SDK의 `HttpServletSseServerTransportProvider`를 사용합니다.
-- **어노테이션 기반 스키마** -- Java Record와 `@McpParameter`로 도구 파라미터를 정의합니다. JSON Schema를 직접 작성할 필요가 없습니다.
-- **타입 안전한 파라미터** -- 제네릭 `McpToolProvider<T>` 인터페이스로 JSON 인자를 자동 변환합니다. `Map` 수동 캐스팅이 필요 없습니다.
-- **자동 수집** -- `McpToolProvider<T>` 인터페이스를 구현한 Spring Bean은 자동으로 MCP 서버에 등록됩니다.
-- **내장 도구 제공** -- 로그 테일링, OpenAPI 스펙 추출 도구가 기본 포함되어 있습니다.
-- **Spring Boot 3.3+ 및 4.x 호환**
-
----
-
-## 요구사항
-
-- Java 17+
-- Spring Boot 3.3+ (4.x 포함)
-
----
-
-## 빠른 시작
-
-### 1. 의존성 추가
-
-**Gradle**
-
-루트 `settings.gradle`에 JitPack 저장소를 추가합니다:
-```groovy
-dependencyResolutionManagement {
-    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-    repositories {
-        mavenCentral()
-        maven { url 'https://jitpack.io' }
-    }
-}
+```sh
+./gradlew -p example run
 ```
 
-그 다음 의존성을 추가합니다:
+다른 터미널에서 아래 명령으로 HTTP 엔드포인트에 요청을 보냅니다.
+
+```sh
+curl -fsS http://127.0.0.1:8080/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -H 'MCP-Protocol-Version: 2025-11-25' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","arguments":{"text":"hello"}}}'
+```
+
+응답의 `result.content[0].text`에 `hello`가 들어 있으면 도구가 정상적으로 실행된 것입니다. MCP 클라이언트의 연결 방식이 Streamable HTTP라면 `http://127.0.0.1:8080/mcp`, SSE라면 `http://127.0.0.1:8080/mcp/sse`를 입력합니다.
+
+## 기존 Spring MVC 앱에 설치
+
+먼저 이 저장소에서 `./gradlew publishToMavenLocal`을 실행합니다. 앱에서 쓰는 Spring Boot BOM과 웹 스타터는 그대로 둡니다. Gradle 프로젝트에서는 앱의 저장소 목록에 `mavenLocal()`을 추가하고 아래 의존성을 넣습니다.
+
 ```groovy
 dependencies {
-    implementation 'com.github.pjw81226:spring-mcp-starter:v0.0.2'
+    implementation 'com.jang.mcp:spring-automcp-library:0.1.0-SNAPSHOT'
 }
 ```
 
-**Maven**
+Maven 프로젝트에서는 같은 로컬 배포본을 다음과 같이 추가합니다.
 
-JitPack 저장소를 추가합니다:
-```xml
-<repositories>
-    <repository>
-        <id>jitpack.io</id>
-        <url>https://jitpack.io</url>
-    </repository>
-</repositories>
-```
-
-그 다음 의존성을 추가합니다:
 ```xml
 <dependency>
-    <groupId>com.github.pjw81226</groupId>
-    <artifactId>spring-mcp-starter</artifactId>
-    <version>v0.0.2</version>
+    <groupId>com.jang.mcp</groupId>
+    <artifactId>spring-automcp-library</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
 </dependency>
 ```
 
-### 2. `application.yml` 설정
+기본 구성은 SDK의 Jackson 2 어댑터를 사용합니다. Boot 3과 4 모두 `jackson-annotations` 버전을 직접 지정할 필요가 없습니다. **Boot 4에서 Jackson 3만 쓰려면** 위의 Gradle 의존성 블록을 아래 내용으로 대체합니다. Maven에서는 같은 모듈을 제외하고 Jackson 3 어댑터를 `runtime` 범위로 추가합니다. SDK의 JSON 어댑터는 하나만 사용합니다.
+
+```groovy
+dependencies {
+    implementation('com.jang.mcp:spring-automcp-library:0.1.0-SNAPSHOT') {
+        exclude group: 'io.modelcontextprotocol.sdk', module: 'mcp-json-jackson2'
+    }
+    runtimeOnly 'io.modelcontextprotocol.sdk:mcp-json-jackson3:2.2.1'
+}
+```
+
+## 도구 정의
+
+`McpToolProvider<T>`를 구현한 클래스를 Spring 빈으로 등록합니다. 스타터가 제네릭 타입에서 입력 레코드를 찾아 JSON 스키마를 생성하고, SDK가 호출 전에 입력값을 검사합니다.
+
+```java
+import com.jang.mcp.starter.annotation.McpParameter;
+import com.jang.mcp.starter.tool.McpToolProvider;
+import org.springframework.stereotype.Component;
+
+@Component
+class EchoTool implements McpToolProvider<EchoTool.Input> {
+    public record Input(@McpParameter(description = "Text to repeat") String text) {}
+
+    @Override
+    public String getName() { return "echo"; }
+
+    @Override
+    public String getDescription() { return "Repeat the supplied text."; }
+
+    @Override
+    public String execute(Input input) { return input.text(); }
+}
+```
+
+- 인자가 없으면 `McpToolProvider<Void>`를 사용합니다. 이때 `execute`는 `null`을 받습니다.
+- `@McpParameter`를 붙인 필드는 기본적으로 필수입니다. 선택 항목이면 `required = false`로 지정합니다. 어노테이션이 없는 필드도 선택 항목입니다. 선택 항목인 숫자는 `int` 대신 `Integer`처럼 `null`을 받을 수 있는 타입을 사용합니다.
+- 중첩 레코드와 enum을 지원합니다. 배열, 리스트, 맵의 원소 타입도 검사합니다. 제네릭 타입을 추론할 수 없으면 `getParameterType()`을 직접 구현합니다. 도구 이름이 중복되거나 형식에 맞지 않으면 앱 시작 시 오류가 납니다.
+- 도구별 제한 시간은 `getTimeout()`에서 양수인 `Duration`을 반환해 지정합니다. 시간이 지나면 클라이언트에 `isError: true`를 반환하고 실행 중인 스레드에 인터럽트를 보냅니다. 인터럽트를 무시하는 코드는 계속 실행될 수 있으므로 외부 API나 DB에도 타임아웃을 설정하세요.
+
+## 연결 방식
+
+기본 설정에서는 **기존 SSE만 켜집니다.** HTTP만 쓰려면 앱의 `application.yml`에 아래 내용을 넣습니다. SSE도 함께 쓰려면 `sse-enabled: false` 줄을 뺍니다.
 
 ```yaml
 mcp:
   server:
     name: my-app
-    version: 1.0.0
-    # 스타터가 'read_backend_log' 도구를 위해 이 '기존' 로그 파일을 읽어옵니다.
-    # (참고: 이 라이브러리는 로그를 새로 생성하지 않으며, 오직 읽기만 합니다. 로그파일을 생성하는 설정을 따로 해주셔야합니다.)
-    log-file-path: logs/application.log          
-
-    # 스타터가 'get_api_spec' 도구를 위해 이 URL에서 '기존' OpenAPI 스펙을 가져옵니다.
-    # (참고: 이 라이브러리는 Swagger/OpenAPI 문서를 생성하지 않습니다. 별도의 설정을 통해 생성 후 경로를 설정해주셔야합니다.)
-    api-docs-url: http://localhost:8080/v3/api-docs  
+    http-mode: streamable
+    sse-enabled: false
 ```
 
-### 3. 커스텀 도구 만들기
-
-```java
-// 파라미터가 있는 도구
-@Component
-public class HealthCheckTool implements McpToolProvider<HealthCheckTool.Params> {
-
-    public record Params(
-        @McpParameter(description = "상태를 확인할 대상 서비스 이름")
-        String serviceName
-    ) {}
-
-    @Override
-    public String getName() {
-        return "health_check";
-    }
-
-    @Override
-    public String getDescription() {
-        return "지정된 서비스의 상태를 확인합니다.";
-    }
-
-    @Override
-    public Class<Params> getParameterType() {
-        return Params.class;
-    }
-
-    @Override
-    public String execute(Params params) {
-        // 타입 안전 — 캐스팅 불필요
-        return params.serviceName() + " is healthy";
-    }
-}
-
-// 파라미터 없는 도구 — getParameterType() 오버라이드 불필요
-@Component
-public class PingTool implements McpToolProvider<Void> {
-
-    @Override
-    public String getName() { return "ping"; }
-
-    @Override
-    public String getDescription() { return "pong을 반환합니다."; }
-
-    @Override
-    public String execute(Void params) { return "pong"; }
-}
-```
-
-이것으로 끝입니다. 도구는 MCP 클라이언트(Cursor, Claude Desktop 등)에서 바로 사용할 수 있습니다:
-
-```
-SSE 엔드포인트:    GET  /mcp/sse
-메시지 엔드포인트: POST /mcp/message
-```
-
----
-
-## 내장 도구
-
-해당 프로퍼티가 설정되면 자동으로 등록됩니다.
-
-| 도구 이름 | 활성화 프로퍼티 | 설명 |
+| 클라이언트 규격 | 설정 | 기본 경로와 동작 |
 |---|---|---|
-| `read_backend_log` | `mcp.server.log-file-path` | 애플리케이션 로그 파일의 마지막 N줄을 읽습니다 (기본: 50, 최대: 500) |
-| `get_api_spec` | `mcp.server.api-docs-url` | 호스트 앱의 OpenAPI JSON 스펙을 가져옵니다 |
+| [HTTP+SSE, 2024-11-05](https://modelcontextprotocol.io/specification/2024-11-05/basic/transports) | `sse-enabled: true` | `GET /mcp/sse`로 연결하면 서버가 `POST /mcp/message?sessionId=…` 주소를 알려 줍니다. 응답은 SSE 연결로 받습니다. |
+| [Streamable HTTP, 2025-03-26부터 2025-11-25까지](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) | `http-mode: streamable` | `POST /mcp`에서 `initialize`를 처리하고 JSON으로 응답합니다. 서버에 세션을 저장하지 않으며 재연결 시 이벤트 재전송과 GET 스트림은 지원하지 않습니다. |
+| [Streamable HTTP, 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) | `http-mode: modern` | `POST /mcp`에서 `server/discover`를 처리합니다. 각 요청에 메타데이터와 그에 맞는 프로토콜 헤더가 필요합니다. |
 
----
+두 HTTP 방식은 같은 경로를 쓰므로 클라이언트 규격에 맞춰 하나만 선택합니다. 앱에 서블릿 컨텍스트 경로가 있으면 모든 경로 앞에 붙습니다.
 
-## 설정 레퍼런스
+## 설정 항목
 
-모든 프로퍼티는 `mcp.server` 접두사 아래에 있습니다.
+모든 설정은 `mcp.server` 아래에 둡니다.
 
-| 프로퍼티 | 기본값 | 설명 |
+| 항목 | 기본값 | 설명 |
 |---|---|---|
-| `enabled` | `true` | MCP 서버 활성화/비활성화 |
-| `name` | `spring-mcp-server` | MCP 클라이언트에 보고되는 서버 이름 |
-| `version` | `1.0.0` | MCP 클라이언트에 보고되는 서버 버전 |
-| `base-url` | `/mcp` | MCP 서블릿의 베이스 URL |
-| `sse-endpoint` | `/sse` | SSE 연결 엔드포인트 (base-url 기준 상대 경로) |
-| `message-endpoint` | `/mcp/message` | 클라이언트 요청을 수신하는 메시지 엔드포인트 |
-| `log-file-path` | _(없음)_ | 로그 파일 경로. 설정 시 `read_backend_log` 도구가 활성화됩니다 |
-| `api-docs-url` | _(없음)_ | OpenAPI 문서 URL. 설정 시 `get_api_spec` 도구가 활성화됩니다 |
+| `enabled` | `true` | 서블릿 앱에서 MCP 서버 사용 여부 |
+| `name`, `version` | `spring-mcp-server`, `1.0.0` | 클라이언트에 알릴 서버 이름과 버전 |
+| `http-mode` | `disabled` | `disabled`, `streamable`, `modern` 중 하나 |
+| `sse-enabled` | `true` | 기존 SSE 경로 두 개의 사용 여부 |
+| `base-url` | `/mcp` | HTTP 요청 경로이자 SSE 경로 앞에 붙는 공통 경로 |
+| `sse-endpoint`, `message-endpoint` | `/sse`, `/message` | 공통 경로 뒤에 붙일 값. `/mcp/message`처럼 공통 경로를 포함해도 됩니다. |
+| `tool-timeout` | `30s` | 도구 실행 제한 시간 |
+| `allowed-origins` | `[]` | 허용할 Origin 목록. 예를 들어 `https://app.example.com`을 넣습니다. 목록에 없는 Origin에는 HTTP 403을 반환하며 Origin 헤더가 없는 요청은 허용합니다. |
+| `allowed-hosts` | `[]` | 포트를 포함한 Host 허용 목록. 비어 있으면 Host 검사를 생략합니다. |
+| `log-file-path` | 미설정 | 기존 UTF-8 로그 파일을 지정하면 `read_backend_log`를 등록합니다. 마지막 50줄을 기본으로 읽고 최대 500줄까지 반환합니다. |
+| `api-docs-url` | 미설정 | 기존 OpenAPI 문서의 HTTP(S) 주소를 지정하면 `get_api_spec`을 등록합니다. Springdoc 의존성은 필요 없습니다. |
 
----
+**인증과 권한 검사는 앱에서 설정해야 합니다.** 외부에 공개하기 전에 활성화한 MCP 경로를 모두 보호하세요. Origin과 Host 검사만으로는 사용자를 인증할 수 없으며 CORS도 별도 설정이 필요합니다. 로그 원문을 볼 권한이 있는 사용자에게만 로그 도구를 열어 주세요.
 
-## 아키텍처
+## 런타임 의존성 비교
 
-```
-호스트 애플리케이션
-  +-- spring-automcp-library (이 스타터)
-        |
-        +-- McpAutoConfiguration
-        |     +-- 모든 McpToolProvider 빈 수집
-        |     +-- McpSchemaGenerator로 JSON Schema 생성
-        |     +-- McpSyncServer에 도구 등록
-        |
-        +-- McpSseTransportFactory
-        |     +-- HttpServletSseServerTransportProvider 생성
-        |     +-- 서블릿으로 등록 (비동기 지원)
-        |
-        +-- 내장 도구 (조건부)
-              +-- BackendLogMcpTool   (log-file-path 설정 시)
-              +-- ApiSpecMcpTool      (api-docs-url 설정 시)
-```
+같은 Spring Boot BOM을 쓰는 기본 MVC 앱에 두 스타터를 하나씩 설치해 비교했습니다. 스타터 자체를 포함해 런타임에 추가되는 JAR 개수와 파일 크기의 합을 쟀습니다. 1MB는 1,000,000바이트이며 메모리 사용량과 기동 시간은 측정하지 않았습니다.
 
-```
-MCP 클라이언트 (Cursor, Claude 등)
-    |
-    |  GET /mcp/sse          --> SSE 연결 수립
-    |  POST /mcp/message     --> 도구 호출 요청 / 응답
-    |
-호스트 애플리케이션 + MCP 서버
+| 비교 환경 | 이 스타터 | Spring AI MCP WebMVC 스타터 |
+|---|---|---|
+| Boot 3.5.16 | 9개, 3.86MB | 1.1.8 기준 34개, 10.43MB |
+| Boot 4.2.1 | Jackson 3 전용 9개, 4.21MB / 기본 구성 10개, 6.21MB | 2.1.1 기준 32개, 11.94MB |
+
+[비교 코드](example/compare.gradle)는 그룹과 아티팩트 이름을 기준으로 기존 MVC 앱에 있는 모듈을 제외합니다. Spring AI는 비교할 때만 내려받습니다. 이 스타터는 서블릿 앱에서 문자열을 반환하는 도구를 제공하는 데 초점을 맞췄습니다.
+
+```sh
+./gradlew -p example compareRuntime -PbootVersion=3.5.16
+./gradlew -p example compareRuntime -PbootVersion=4.2.1
 ```
 
----
+## 로컬 테스트
 
-## 예제
+테스트는 로컬에서 임베디드 서블릿 컨테이너를 띄워 HTTP로 도구를 호출합니다. 기본 테스트 환경은 Boot 3.3.0입니다.
 
-커스텀 도구(`get_server_info`, `get_db_schema`, `get_spring_beans`)가 포함된 전체 동작 예제는 [example 프로젝트](https://github.com/pjw81226/spring-mcp-starter/tree/example-code/example)를 참고하세요.
-
----
-
-## 트러블슈팅
-
-### MCP 메시지 엔드포인트에서 `NoSuchFieldError: POJO` 발생
-
-**증상**: SSE 연결(`/mcp/sse`)은 정상이지만, 메시지 엔드포인트에 POST 요청 시 HTTP 500 에러 발생:
+```sh
+./gradlew check
+./gradlew test -PtestBootVersion=4.2.1
+./gradlew test -PtestBootVersion=4.2.1 -PtestJackson3
 ```
-java.lang.NoSuchFieldError: POJO
-  at tools.jackson.databind.deser.DeserializerCache._createDeserializer2(...)
-```
-
-**원인**: MCP Java SDK (v1.1.1)가 Jackson 3.x를 사용하며, 이 라이브러리는 `jackson-annotations:2.20`을 필요로 합니다.
-그런데 Spring Boot BOM(`io.spring.dependency-management` 플러그인)이 `jackson-annotations`를 `2.18.x`로 강제 다운그레이드하여 호환성 문제가 발생합니다.
-
-**해결**: `build.gradle`에 `jackson-annotations:2.20`을 명시적으로 선언하여 BOM을 오버라이드합니다:
-
-```groovy
-dependencies {
-    implementation 'com.github.pjw81226:spring-mcp-starter:v0.0.2'
-
-    // 필수: Spring Boot BOM의 jackson-annotations 버전을 오버라이드
-    implementation 'com.fasterxml.jackson.core:jackson-annotations:2.20'
-}
-```
-
----
-
-## 라이선스
-
-[MIT](LICENSE)
