@@ -28,7 +28,7 @@ public final class ArgumentConverter {
      * @param objectMapper  Jackson ObjectMapper for conversion
      * @return converted parameter object, or null for parameterless tools
      */
-    public static Object convert(Map<String, Object> arguments, Class<?> paramType, ObjectMapper objectMapper) {
+    public static <T> T convert(Map<String, Object> arguments, Class<T> paramType, ObjectMapper objectMapper) {
         if (paramType == null || paramType == Void.class) {
             return null;
         }

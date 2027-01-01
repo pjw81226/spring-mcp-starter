@@ -3,6 +3,7 @@ package com.jang.mcp.starter.autoconfigure;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
+import java.util.List;
 
 /**
  * Configuration properties for the MCP server.
@@ -54,7 +55,13 @@ public class McpProperties {
      *
      * 클라이언트→서버 메시지 엔드포인트 경로.
      */
-    private String messageEndpoint = "/mcp/message";
+    private String messageEndpoint = "/message";
+
+    /** Permitted browser origins. Requests without Origin are also accepted. */
+    private List<String> allowedOrigins = List.of();
+
+    /** Optional allowlist for the HTTP Host header, including the port. */
+    private List<String> allowedHosts = List.of();
 
     /**
      * Path to the application log file for the built-in log tailing tool.
@@ -134,6 +141,22 @@ public class McpProperties {
 
     public void setMessageEndpoint(String messageEndpoint) {
         this.messageEndpoint = messageEndpoint;
+    }
+
+    public List<String> getAllowedOrigins() {
+        return allowedOrigins;
+    }
+
+    public void setAllowedOrigins(List<String> allowedOrigins) {
+        this.allowedOrigins = List.copyOf(allowedOrigins);
+    }
+
+    public List<String> getAllowedHosts() {
+        return allowedHosts;
+    }
+
+    public void setAllowedHosts(List<String> allowedHosts) {
+        this.allowedHosts = List.copyOf(allowedHosts);
     }
 
     public String getLogFilePath() {

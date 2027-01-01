@@ -1,0 +1,145 @@
+package com.jang.mcp.starter.autoconfigure;
+
+import com.jang.mcp.starter.annotation.McpParameter;
+import com.jang.mcp.starter.tool.McpToolProvider;
+import io.modelcontextprotocol.server.McpSyncServer;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.SpringBootConfiguration;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@Timeout(30)
+class McpServerIntegrationTest {
+    private final HttpClient client = HttpClient.newHttpClient();
+    private static final String INITIALIZE = """
+            {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"%s",
+             "capabilities":{},"clientInfo":{"name":"integration-test","version":"1"}}}
+            """;
+    private static final String READY = """
+            {"jsonrpc":"2.0","method":"notifications/initialized"}
+            """;
+    private static final String LIST = """
+            {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
+            """;
+    private static final String CALL = """
+            {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"echo","arguments":{"text":"안녕"}}}
+            """;
+
+    @SpringBootConfiguration
+    @EnableAutoConfiguration
+    @RestController
+    static class App {
+        @GetMapping("/mcp/status")
+        String status() { return "mvc"; }
+
+        @Bean
+        McpToolProvider<Input> echo() {
+            return new McpToolProvider<>() {
+                public String getName() { return "echo"; }
+                public String getDescription() { return "Echo a value"; }
+                public Class<Input> getParameterType() { return Input.class; }
+                public String execute(Input input) { return "echo-" + input.text(); }
+            };
+        }
+    }
+
+    public record Input(@McpParameter(description = "Message") String text) {}
+
+    private ConfigurableApplicationContext start(String... args) {
+        var app = new SpringApplication(App.class);
+        app.setDefaultProperties(java.util.Map.of(
+                "server.address", "127.0.0.1", "server.port", "0",
+                "server.shutdown", "immediate", "spring.main.banner-mode", "off",
+                "logging.level.root", "WARN"));
+        return app.run(args);
+    }
+
+    private URI address(ConfigurableApplicationContext context) {
+        return URI.create("http://127.0.0.1:" + context.getEnvironment().getRequiredProperty("local.server.port"));
+    }
+
+    private HttpRequest.Builder request(URI uri) {
+        return HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(5))
+                .header("Accept", "text/event-stream, application/json");
+    }
+
+    private HttpRequest.Builder post(URI uri, String body) {
+        return request(uri).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body));
+    }
+
+    private static String data(BufferedReader stream) throws IOException {
+        String line;
+        while ((line = stream.readLine()) != null) {
+            if (line.startsWith("data:")) return line.substring(5).stripLeading();
+        }
+        throw new AssertionError("SSE stream ended before the next event");
+    }
+
+    @Test
+    void defaultSse() throws Exception {
+        try (var context = start()) {
+            var base = address(context);
+            var mvc = client.send(HttpRequest.newBuilder(base.resolve("/mcp/status")).GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals("mvc", mvc.body());
+            assertEquals(403, client.send(request(base.resolve("/mcp/sse"))
+                    .header("Origin", "https://untrusted.example").GET().build(),
+                    HttpResponse.BodyHandlers.discarding()).statusCode());
+            verifySse(context, "/mcp/sse", "/mcp/message");
+        }
+    }
+
+    @Test
+    void sseWithContextPathAndCustomPaths() throws Exception {
+        try (var context = start("--server.servlet.context-path=/app", "--mcp.server.base-url=/rpc",
+                "--mcp.server.sse-endpoint=/connect", "--mcp.server.message-endpoint=/rpc/send")) {
+            verifySse(context, "/app/rpc/connect", "/app/rpc/send");
+        }
+    }
+
+    @Test
+    void disabledServerRegistersNoServletOrTools() {
+        try (var context = start("--mcp.server.enabled=false", "--mcp.server.log-file-path=unused")) {
+            assertFalse(context.containsBean("mcpServletRegistration"));
+            assertFalse(context.containsBean("backendLogMcpTool"));
+            assertTrue(context.getBeansOfType(McpSyncServer.class).isEmpty());
+        }
+    }
+
+    private void verifySse(ConfigurableApplicationContext context, String events, String messages) throws Exception {
+        URI base = address(context);
+        var response = client.send(request(base.resolve(events)).GET().build(), HttpResponse.BodyHandlers.ofInputStream());
+        try (var stream = new BufferedReader(new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
+            assertEquals(200, response.statusCode());
+            var endpoint = base.resolve(data(stream));
+            assertEquals(messages, endpoint.getPath());
+            assertTrue(endpoint.getQuery().startsWith("sessionId="));
+            for (String body : new String[]{ INITIALIZE.formatted("2024-11-05"), READY, LIST, CALL }) {
+                var result = client.send(post(endpoint, body).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, result.statusCode(), result.body());
+            }
+            assertTrue(data(stream).contains("spring-mcp-server"));
+            assertTrue(data(stream).contains("\"name\":\"echo\""));
+            assertTrue(data(stream).contains("echo-안녕"));
+            context.getBean(McpSyncServer.class).closeGracefully();
+        }
+    }
+}

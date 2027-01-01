@@ -17,9 +17,10 @@ repositories {
 }
 
 ext {
-    mcpSdkVersion = '1.1.1'
-    // Minimum compatible Spring Boot version for annotation processors only (build-time)
+    mcpSdkVersion = '2.2.1'
+    // Compile against the oldest supported servlet host.
     springBootVersion = '3.3.0'
+    testBootVersion = findProperty('testBootVersion') ?: springBootVersion
 }
 
 dependencies {
@@ -31,21 +32,18 @@ dependencies {
     annotationProcessor "org.springframework.boot:spring-boot-autoconfigure-processor:${springBootVersion}"
     annotationProcessor "org.springframework.boot:spring-boot-configuration-processor:${springBootVersion}"
 
-    // MCP Java SDK (core + Jackson 3)
-    implementation "io.modelcontextprotocol.sdk:mcp:${mcpSdkVersion}"
+    implementation "io.modelcontextprotocol.sdk:mcp-core:${mcpSdkVersion}"
+    // Works with Boot 3's managed Jackson annotations, including 2.17.
+    runtimeOnly "io.modelcontextprotocol.sdk:mcp-json-jackson2:${mcpSdkVersion}"
 
     // Log tailing utility
-    implementation 'commons-io:commons-io:2.18.0'
+    implementation 'commons-io:commons-io:2.22.0'
 
-    // OpenAPI spec extraction (optional - provided by host app)
-    compileOnly 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.6'
-
-    // Jackson (provided by Spring Boot at runtime)
-    compileOnly 'com.fasterxml.jackson.core:jackson-databind:2.18.3'
-
-    // Test
-    testImplementation "org.springframework.boot:spring-boot-starter-test:${springBootVersion}"
-    testImplementation 'com.fasterxml.jackson.core:jackson-databind:2.18.3'
+    // Reproduce a consumer's BOM, including forced transitive versions.
+    testImplementation enforcedPlatform("org.springframework.boot:spring-boot-dependencies:${testBootVersion}")
+    testImplementation "org.springframework.boot:spring-boot-starter-${testBootVersion.startsWith('4.') ? 'webmvc' : 'web'}"
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testCompileOnly 'com.fasterxml.jackson.core:jackson-databind'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
