@@ -14,25 +14,34 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Function;
 
 /** Generates the input schema used for discovery and SDK validation. */
 public final class McpSchemaGenerator {
 
-    private McpSchemaGenerator() {
+    private final Function<Class<?>, Map<String, String>> propertyNames;
+
+    private McpSchemaGenerator(Function<Class<?>, Map<String, String>> propertyNames) {
+        this.propertyNames = propertyNames;
     }
 
     public static Map<String, Object> generate(Class<?> type) {
+        return generate(type, ignored -> Map.of());
+    }
+
+    public static Map<String, Object> generate(Class<?> type, Function<Class<?>, Map<String, String>> propertyNames) {
         if (type == null || type == Void.class || type == void.class) {
             return Map.of("type", "object", "properties", Map.of());
         }
-        return object(type, "#", new HashMap<>());
+        return new McpSchemaGenerator(propertyNames).object(type, "#", new HashMap<>());
     }
 
-    private static Map<String, Object> object(Class<?> type, String path, Map<Class<?>, String> ancestors) {
+    private Map<String, Object> object(Class<?> type, String path, Map<Class<?>, String> ancestors) {
         if (ancestors.containsKey(type)) {
             return Map.of("$ref", ancestors.get(type));
         }
         ancestors.put(type, path);
+        var names = propertyNames.apply(type);
         var properties = new LinkedHashMap<String, Object>();
         var required = new ArrayList<String>();
         for (var field : type.getDeclaredFields()) {
@@ -42,7 +51,8 @@ public final class McpSchemaGenerator {
             }
 
             var jsonName = field.getAnnotation(JsonProperty.class);
-            String name = jsonName != null && !jsonName.value().isEmpty() ? jsonName.value() : field.getName();
+            String fallback = jsonName != null && !jsonName.value().isEmpty() ? jsonName.value() : field.getName();
+            String name = names.getOrDefault(field.getName(), fallback);
             String pointer = name.replace("~", "~0").replace("/", "~1");
             var schema = new LinkedHashMap<>(describe(field.getGenericType(), path + "/properties/" + pointer, ancestors));
             var parameter = field.getAnnotation(McpParameter.class);
@@ -60,7 +70,7 @@ public final class McpSchemaGenerator {
         return schema;
     }
 
-    private static Map<String, Object> describe(Type type, String path, Map<Class<?>, String> ancestors) {
+    private Map<String, Object> describe(Type type, String path, Map<Class<?>, String> ancestors) {
         if (type instanceof ParameterizedType generic && generic.getRawType() instanceof Class<?> raw) {
             var parameters = generic.getActualTypeArguments();
             if (Collection.class.isAssignableFrom(raw) && parameters.length == 1) {

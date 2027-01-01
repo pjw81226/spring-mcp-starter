@@ -36,7 +36,10 @@ import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.core.type.AnnotatedTypeMetadata;
 import org.springframework.util.StringUtils;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
 
 import static com.jang.mcp.starter.controller.McpSseTransportFactory.endpoint;
 
@@ -82,13 +85,31 @@ public class McpAutoConfiguration {
         return new ApiSpecMcpTool(properties.getApiDocsUrl());
     }
 
+    private record JacksonMapper(ArgumentConverter.Mapper delegate, Function<Class<?>, Map<String, String>> names)
+            implements ArgumentConverter.Mapper {
+        @Override
+        public <T> T convert(Map<String, Object> arguments, Class<T> type) {
+            return delegate.convert(arguments, type);
+        }
+
+        @Override
+        public Map<String, String> propertyNames(Class<?> type) {
+            return names.apply(type);
+        }
+    }
+
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(ObjectMapper.class)
     @ConditionalOnSingleCandidate(ObjectMapper.class)
     static class Jackson2Configuration {
         @Bean
         ArgumentConverter.Mapper mcpJackson2Mapper(ObjectMapper mapper) {
-            return mapper::convertValue;
+            return new JacksonMapper(mapper::convertValue, type -> {
+                var bean = mapper.getDeserializationConfig().introspect(mapper.constructType(type));
+                var names = new HashMap<String, String>();
+                bean.findProperties().forEach(p -> names.put(p.getInternalName(), p.getName()));
+                return names;
+            });
         }
     }
 
@@ -98,7 +119,12 @@ public class McpAutoConfiguration {
     static class Jackson3Configuration {
         @Bean
         ArgumentConverter.Mapper mcpJackson3Mapper(tools.jackson.databind.ObjectMapper mapper) {
-            return mapper::convertValue;
+            return new JacksonMapper(mapper::convertValue, type -> {
+                var bean = mapper._deserializationContext().introspectBeanDescriptionForCreation(mapper.constructType(type));
+                var names = new HashMap<String, String>();
+                bean.findProperties().forEach(p -> names.put(p.getInternalName(), p.getName()));
+                return names;
+            });
         }
     }
 

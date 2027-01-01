@@ -13,6 +13,10 @@ public final class ArgumentConverter {
     @FunctionalInterface
     public interface Mapper {
         <T> T convert(Map<String, Object> arguments, Class<T> type);
+
+        default Map<String, String> propertyNames(Class<?> type) {
+            return Map.of();
+        }
     }
 
     public static <T> T convert(Map<String, Object> arguments, Class<T> type, ObjectMapper objectMapper) {

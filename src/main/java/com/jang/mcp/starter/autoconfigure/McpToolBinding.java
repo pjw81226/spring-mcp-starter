@@ -27,7 +27,8 @@ record McpToolBinding(String name, String description, Map<String, Object> schem
             throw new IllegalArgumentException("Timeout must be positive for tool '" + tool.getName() + "'");
         }
         Class<T> type = tool.getParameterType();
-        return new McpToolBinding(tool.getName(), tool.getDescription(), McpSchemaGenerator.generate(type),
+        var schema = McpSchemaGenerator.generate(type, mapper::propertyNames);
+        return new McpToolBinding(tool.getName(), tool.getDescription(), schema,
                 arguments -> invoke(tool, type, arguments, mapper, timeout));
     }
 

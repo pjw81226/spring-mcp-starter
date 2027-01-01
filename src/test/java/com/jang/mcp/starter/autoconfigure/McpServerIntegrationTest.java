@@ -138,6 +138,35 @@ class McpServerIntegrationTest {
         }
     }
 
+    @EnableAutoConfiguration
+    static class NamingApp {
+        @Bean
+        McpToolProvider<NamedInput> lookup() {
+            return new McpToolProvider<>() {
+                public String getName() { return "lookup"; }
+                public String getDescription() { return "Read a reference"; }
+                public String execute(NamedInput input) { return "ref-" + input.orderId(); }
+            };
+        }
+    }
+
+    public record NamedInput(@McpParameter(description = "Order") String orderId) {}
+
+    @Test
+    void advertisedInputMatchesTheHostJacksonNamingStrategy() throws Exception {
+        try (var context = start(NamingApp.class, "--mcp.server.http-mode=streamable",
+                "--spring.jackson.property-naming-strategy=SNAKE_CASE")) {
+            var endpoint = address(context).resolve("/mcp");
+            var listing = send(post(endpoint, LIST));
+            assertTrue(listing.body().contains("\"order_id\""), listing.body());
+            var result = send(post(endpoint, """
+                    {"jsonrpc":"2.0","id":1,"method":"tools/call",
+                     "params":{"name":"lookup","arguments":{"order_id":"123"}}}
+                    """));
+            assertTrue(result.body().contains("ref-123"), result.body());
+        }
+    }
+
     @Test
     void defaultSse() throws Exception {
         try (var context = start()) {
