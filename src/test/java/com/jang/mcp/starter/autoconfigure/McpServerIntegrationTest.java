@@ -69,7 +69,7 @@ class McpServerIntegrationTest {
         var app = new SpringApplication(App.class);
         app.setDefaultProperties(java.util.Map.of(
                 "server.address", "127.0.0.1", "server.port", "0",
-                "server.shutdown", "immediate", "spring.main.banner-mode", "off",
+                "spring.main.banner-mode", "off",
                 "logging.level.root", "WARN"));
         return app.run(args);
     }
@@ -225,7 +225,8 @@ class McpServerIntegrationTest {
             assertTrue(data(stream).contains("spring-mcp-server"));
             assertTrue(data(stream).contains("\"name\":\"echo\""));
             assertTrue(data(stream).contains("echo-안녕"));
-            context.getBean(McpSyncServer.class).closeGracefully();
+            context.close();
+            assertTrue(stream.lines().allMatch(String::isBlank));
         }
     }
 }

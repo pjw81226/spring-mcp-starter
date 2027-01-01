@@ -23,9 +23,12 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnSingleCandi
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.event.ContextClosedEvent;
 
 import java.util.List;
 
@@ -109,7 +112,15 @@ public class McpAutoConfiguration {
                     endpoint(properties.getBaseUrl(), properties.getMessageEndpoint()));
         }
 
-        @Bean(destroyMethod = "closeGracefully")
+        // Release long-lived SSE requests before the servlet container waits for them to finish.
+        @Bean
+        ApplicationListener<ContextClosedEvent> mcpSseShutdown(ApplicationContext context, McpSyncServer server) {
+            return event -> {
+                if (event.getApplicationContext() == context) server.closeGracefully();
+            };
+        }
+
+        @Bean(destroyMethod = "")
         McpSyncServer mcpSyncServer(HttpServletSseServerTransportProvider transportProvider,
                                     McpToolCatalog catalog, McpProperties properties) {
             var server = McpServer.sync(transportProvider)
