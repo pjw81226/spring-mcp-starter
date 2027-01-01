@@ -1,0 +1,35 @@
+plugins {
+    id 'application'
+}
+
+repositories {
+    mavenCentral()
+}
+
+ext.boot = providers.gradleProperty('bootVersion').getOrElse('4.2.1')
+ext.boot4 = boot.startsWith('4.')
+def web = boot4 ? 'spring-boot-starter-webmvc' : 'spring-boot-starter-web'
+
+tasks.named('compileJava') {
+    options.release = 17
+}
+
+configurations {
+    webOnly
+    implementation.extendsFrom webOnly
+}
+
+dependencies {
+    webOnly enforcedPlatform("org.springframework.boot:spring-boot-dependencies:$boot")
+    webOnly "org.springframework.boot:$web"
+    implementation('com.jang.mcp:spring-automcp-library') {
+        if (boot4) exclude group: 'io.modelcontextprotocol.sdk', module: 'mcp-json-jackson2'
+    }
+    if (boot4) runtimeOnly 'io.modelcontextprotocol.sdk:mcp-json-jackson3:2.2.1'
+}
+
+application {
+    mainClass = 'example.Application'
+}
+
+apply from: 'compare.gradle'

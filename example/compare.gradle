@@ -1,0 +1,32 @@
+// Only compareRuntime resolves the reference classpaths. They are separate from the app.
+def ai = boot4 ? '2.1.1' : '1.1.8'
+
+configurations {
+    starterDefaults { extendsFrom webOnly }
+    springAi {
+        extendsFrom webOnly
+    }
+}
+dependencies {
+    starterDefaults 'com.jang.mcp:spring-automcp-library'
+    springAi "org.springframework.ai:spring-ai-starter-mcp-server-webmvc:$ai"
+}
+
+tasks.register('compareRuntime') {
+    group = 'verification'
+    description = 'Compare additional runtime JARs over the same Spring MVC host'
+    dependsOn configurations.runtimeClasspath, configurations.starterDefaults
+    doLast {
+        def jars = { config -> config.resolvedConfiguration.resolvedArtifacts.findAll { it.extension == 'jar' } }
+        def base = jars(configurations.webOnly).collect { it.moduleVersion.id.module }.toSet()
+        println "Spring Boot $boot: ${base.size()} MVC modules"
+        def cases = ['Spring MCP Starter (default)': configurations.starterDefaults]
+        if (boot4) cases['Spring MCP Starter (Jackson 3)'] = configurations.runtimeClasspath
+        cases["Spring AI $ai"] = configurations.springAi
+        cases.each { name, cp ->
+            def added = jars(cp).findAll { !base.contains(it.moduleVersion.id.module) }
+            println "$name: ${added.size()} extra JARs, ${added.sum { it.file.length() }} bytes"
+            added.collect { it.moduleVersion.id.toString() }.sort().each { println "  $it" }
+        }
+    }
+}
