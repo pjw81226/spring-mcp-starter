@@ -4,12 +4,17 @@ plugins {
 }
 
 group = 'com.jang.mcp'
-version = '0.1.0-SNAPSHOT'
+version = '0.1.0'
 
 java {
+    withSourcesJar()
     toolchain {
         languageVersion = JavaLanguageVersion.of(17)
     }
+}
+
+tasks.withType(Jar).configureEach {
+    from('LICENSE') { into 'META-INF' }
 }
 
 repositories {
@@ -61,6 +66,13 @@ publishing {
             pom {
                 name = 'Spring Boot MCP Starter'
                 description = 'Lightweight Spring Boot starter that auto-configures an MCP server with Streamable HTTP and SSE'
+                url = 'https://github.com/pjw81226/spring-mcp-starter'
+                licenses {
+                    license {
+                        name = 'MIT License'
+                        url = 'https://opensource.org/licenses/MIT'
+                    }
+                }
             }
         }
     }
